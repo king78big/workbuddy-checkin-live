@@ -1,0 +1,56 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
+if (!TOKEN) {
+  console.error("请先设置环境变量 CLOUDFLARE_API_TOKEN（Cloudflare API 令牌）");
+  process.exit(1);
+}
+
+const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "8012e9970d5574023081c8527139a076";
+const NAME = "workbuddy-checkin";
+const API = "https://api.cloudflare.com/client/v4";
+const WORKER = join(dirname(fileURLToPath(import.meta.url)), "worker.js");
+
+const bytes = readFileSync(WORKER);
+console.log("worker.js bytes:", bytes.length);
+
+// 注意：部署时 bindings 必须完整声明线上已有的所有绑定，否则会被清除
+// KV namespace_id 从环境变量读取，或留空时跳过该绑定（需自行在控制台配置）
+const bindings = [
+  { name: "GH_REF", type: "plain_text", text: "main" },
+  { name: "GH_REPO", type: "plain_text", text: "king78big/workbuddy-daily-actions" },
+  { name: "GH_WORKFLOW", type: "plain_text", text: "workbuddy.yml" },
+];
+
+const kvBindings = {
+  KV: process.env.CLOUDFLARE_KV_NAMESPACE_ID,
+  TRAE_KV: process.env.CLOUDFLARE_TRAE_KV_NAMESPACE_ID,
+  WB_KV: process.env.CLOUDFLARE_WB_KV_NAMESPACE_ID,
+};
+
+for (const [name, nsid] of Object.entries(kvBindings)) {
+  if (nsid) {
+    bindings.push({ name, type: "kv_namespace", namespace_id: nsid });
+  }
+}
+
+const meta = {
+  main_module: "worker.js",
+  compatibility_date: "2026-11-20",
+  bindings,
+};
+
+const fd = new FormData();
+fd.set("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }), "metadata.json");
+fd.set("worker.js", new Blob([bytes], { type: "application/javascript+module" }), "worker.js");
+
+const res = await fetch(`${API}/accounts/${ACCOUNT}/workers/scripts/${NAME}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${TOKEN}` },
+  body: fd,
+});
+const text = await res.text();
+console.log("status:", res.status);
+console.log(text.slice(0, 1500));
