@@ -8,7 +8,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-点上面的按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）和 `MASTER_KEY`（加密密钥，下方有生成方法）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
+点上面的按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）和 `GH_PAT`（双通道，可选）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
 
 > **使用前必读：本页底部的「免责协议」。** 这是非官方工具，接口均为逆向所得，账号风险自负。
 >
@@ -51,36 +51,54 @@
   - `notify:config` / `notify:last`：通知配置与最近结果
   - `daydone:*`：当日幂等标记（已签则跳过，不重复发通知）
 - **加密**：账号令牌用 `MASTER_KEY` 经 HKDF-SHA256 派生子密钥后 AES-GCM 加密存进 KV，不落明文。
-- **密钥的真相**：代码里 `traeEnv()` / `wbEnv()` 分别把 `TRAE_MASTER_KEY` / `WB_MASTER_KEY` 填成同一个 `env.MASTER_KEY`，`kvFor()` 也统一走 `env.KV` 加前缀。所以**实际生效的加密密钥只有一个 `MASTER_KEY`**；`TRAE_KV` / `WB_KV`、`TRAE_MASTER_KEY` / `WB_MASTER_KEY` 是线上保留的兼容绑定。
+- **密钥的真相**：代码里 `traeEnv()` / `wbEnv()` 分别把 `TRAE_MASTER_KEY` / `WB_MASTER_KEY` 填成同一个 `env.MASTER_KEY`，`kvFor()` 也统一走 `env.KV` 加前缀。所以**实际生效的加密密钥只有一个 `MASTER_KEY`、存储只有一个 `KV` 命名空间**，不需要任何 `TRAE_*` / `WB_*` 之类的额外绑定或密钥。
 
 ---
 
 ## 环境要求
 
 - 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
-- 方式一（`wb_deploy.mjs`）：本机有 Node.js
-- 方式二（wrangler）：本机能装 `wrangler`（通过 npm/pnpm）
+- 一键部署：只需浏览器登录 Cloudflare
+- 方式一（wrangler）：本机能装 `wrangler`（通过 npm/pnpm）
+- 方式二（`wb_deploy.mjs`）：本机有 Node.js
 - 一个密码管理器：`MASTER_KEY` 与 `ADMIN_TOKEN` 丢了都只能重置
 
 ---
 
 ## 部署步骤
 
-两种方式任选其一，二者部署的都是同一个 `worker.js` 打包产物。
+首选顶部的一键部署按钮；想手动控制细节，用下面的 wrangler 方式。两种方式部署的都是同一个 `worker.js` 打包产物。
 
-### 方式一：`wb_deploy.mjs`（纯 fetch，不需要 wrangler）
+### 方式一：`wrangler deploy --no-bundle`（手动）
 
-脚本读取环境变量并调用 Cloudflare API 上传脚本，需要这些环境变量：
+`wrangler.toml` 已声明好唯一的 `KV` 绑定（id 留空，部署时自动创建）与 `[vars]`、Cron，改好自己的 Worker 名字后直接部署：
+
+```bash
+npm i -g wrangler
+wrangler login
+# KV id 留空即可，Cloudflare 会自动创建命名空间并绑定；
+# 如需手动指定：wrangler kv namespace create KV，再把返回 id 填进 wrangler.toml
+wrangler secret put ADMIN_TOKEN
+wrangler secret put MASTER_KEY
+wrangler secret put GH_PAT
+wrangler deploy --no-bundle
+```
+
+> **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
+
+### 方式二：`wb_deploy.mjs`（备选，纯 fetch，不需要 wrangler）
+
+脚本读取环境变量并调用 Cloudflare API 上传脚本，需要这些环境变量（`CLOUDFLARE_ACCOUNT_ID` 为必填，三个 KV id 缺一不可，否则脚本直接报错退出）：
 
 | 环境变量 | 必需 | 说明 |
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API 令牌 |
-| `CLOUDFLARE_ACCOUNT_ID` | 有默认值 | 账户 ID，脚本内置默认值 |
+| `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
 | `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id |
 | `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | ✅ | `TRAE_KV` 的 id |
 | `CLOUDFLARE_WB_KV_NAMESPACE_ID` | ✅ | `WB_KV` 的 id |
 
-缺任一个必需变量，脚本会直接报错退出。三个 KV 绑定必须齐全，否则部署会把线上已有绑定清掉。
+> `wb_deploy.mjs` 部署时仍声明 `KV` / `TRAE_KV` / `WB_KV` 三个 KV 绑定（历史遗留），所以需要三个命名空间 id；运行时代码实际只读 `env.KV`。KV 命名空间与 Secret 需先用 wrangler 建好，详见 [INSTALL.md](INSTALL.md)。
 
 ```bash
 export CLOUDFLARE_API_TOKEN='<你的令牌>'
@@ -104,27 +122,6 @@ node wb_deploy.mjs
 
 > `wb_deploy.mjs` 当前不检查 PUT 响应状态，成功与否需自己看响应体里的 `success` 字段，或随后访问页面确认。
 
-### 方式二：`wrangler deploy --no-bundle`
-
-`wrangler.toml` 已声明好三个 KV 绑定与 `[vars]`，改好自己的名字与 KV id 后直接部署：
-
-```bash
-npm i -g wrangler
-wrangler login
-wrangler kv namespace create KV       # 记下返回的 id，填进 wrangler.toml
-wrangler kv namespace create TRAE_KV
-wrangler kv namespace create WB_KV
-# 改 wrangler.toml 的 name 与三个 KV id
-wrangler secret put ADMIN_TOKEN
-wrangler secret put MASTER_KEY
-wrangler secret put GH_PAT
-wrangler deploy --no-bundle
-```
-
-> **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
->
-> 用 `wrangler.toml` 部署时，**线上有的绑定必须全部声明**（KV、plain text 变量），否则部署后会被清掉；Secrets 不在 toml 里声明，wrangler 不会删除线上已有的 Secret。
-
 ---
 
 ## Secrets 与变量说明
@@ -136,10 +133,9 @@ wrangler deploy --no-bundle
 | `ADMIN_TOKEN` | ✅ | 控制台登录密码 + 管理接口鉴权，自行设置，建议 16 位以上 |
 | `MASTER_KEY` | ✅ | 唯一实际生效的加密密钥：32 字节随机值的 base64（44 字符，`=` 结尾），加密所有账号令牌。**丢失 = 全部重新扫码** |
 | `GH_PAT` | ✅（用于双通道） | GitHub Personal Access Token，触发另一个仓库的 Actions workflow |
-| `TRAE_MASTER_KEY` | 兼容保留 | 代码中由 `traeEnv()` 用 `MASTER_KEY` 填充，实际不单独读 |
-| `WB_MASTER_KEY` | 兼容保留 | 代码中由 `wbEnv()` 用 `MASTER_KEY` 填充，实际不单独读 |
-| `QODER_MASTER_KEY` | 历史遗留 | 代码中已无 Qoder 逻辑，不再使用 |
 | `CRON_SECRET` | 可选 | `/cron` 独立鉴权密钥；未配置时回退用 `ADMIN_TOKEN` |
+
+这三个 Secret（`ADMIN_TOKEN` / `MASTER_KEY` / `GH_PAT`）连同 `KV` 绑定，与 `package.json` 的 `cloudflare.bindings`、`.dev.vars.example` 完全一致。
 
 生成 `MASTER_KEY`（浏览器 F12 → Console）：
 
@@ -161,7 +157,7 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 
 ### KV 命名空间绑定
 
-`wrangler.toml` 声明了三个绑定：`KV`、`TRAE_KV`、`WB_KV`。代码实际统一走 `env.KV` 加前缀（`trae:` / `wb:`），但**三个绑定部署时都要声明全**，否则 `wrangler` / `wb_deploy.mjs` 会清掉线上已有绑定。
+`wrangler.toml` 只声明一个绑定：`KV`（id 留空，部署时自动创建）。代码统一走 `env.KV` 加前缀（`trae:` / `wb:`）隔离数据，不再需要 `TRAE_KV` / `WB_KV` 等额外绑定。
 
 ---
 
