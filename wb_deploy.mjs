@@ -8,7 +8,11 @@ if (!TOKEN) {
   process.exit(1);
 }
 
-const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "8012e9970d5574023081c8527139a076";
+const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID;
+if (!ACCOUNT) {
+  console.error("请先设置环境变量 CLOUDFLARE_ACCOUNT_ID（Cloudflare 账户 ID，在 Cloudflare 控制台右侧栏可复制）");
+  process.exit(1);
+}
 const NAME = "workbuddy-checkin";
 const API = "https://api.cloudflare.com/client/v4";
 const WORKER = join(dirname(fileURLToPath(import.meta.url)), "worker.js");
