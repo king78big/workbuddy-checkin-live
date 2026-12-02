@@ -1,238 +1,189 @@
-> ## 如果不会安装
->
-> **下载一个 WorkBuddy，用 DeepSeek 最新模型，把本仓库的链接丢给它，让它帮你装。**
-> 说清楚「按 INSTALL.md 装到我自己的 Cloudflare」，它会一步步带你走完，包括建 KV、配密码、加定时。
-
+# Trae + WorkBuddy 姣忔棩绛惧埌 路 Cloudflare Worker锛堝寮虹増锛?
+鎶?**Trae** 鍜?**WorkBuddy** 涓や釜骞冲彴鐨勬瘡鏃ョ鍒版惉鍒颁簯绔細涓嶇敤寮€鐢佃剳銆佷笉鐢ㄨ瀹㈡埛绔€佷笉鐢ㄥ畧鏃堕棿銆傚悇鐧诲綍涓€娆℃妸璐﹀彿鎵樼杩涘幓锛屼箣鍚?Worker 鑷繁缁湡浠ょ墝銆佹寜鏃剁鍒帮紝绛惧畬缁欎綘鍙戞秷鎭紝椤甸潰涓婅繕鑳界湅鍒版瘡涓处鍙峰墿澶氬皯绉垎銆佷粈涔堟椂鍊欏埌鏈熴€?
+鍏ㄩ儴浠ｇ爜鍦?`worker.js` 涓€涓枃浠堕噷锛屾槸鎵撳寘浜х墿锛屾病鏈夋瀯寤烘楠ゃ€佹病鏈夎繍琛屾椂渚濊禆銆?
+> **浣跨敤鍓嶅繀璇伙細鏈〉搴曢儴鐨勩€屽厤璐ｅ崗璁€嶃€?* 杩欐槸闈炲畼鏂瑰伐鍏凤紝鎺ュ彛鍧囦负閫嗗悜鎵€寰楋紝璐﹀彿椋庨櫓鑷礋銆?>
+> **绗竴娆￠儴缃诧紵鐪?[INSTALL.md](INSTALL.md)**锛屼粠寤?Worker 鍒伴獙璇侀€氱煡锛屽叏绋嬬害 5 鍒嗛挓銆?>
+> 鏈」鐩熀浜?[ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin) 鐨勯儴缃蹭骇鐗╁仛澧炲己锛屼笉鏄師浣滅殑鍙戝竷鐗堛€傚師浣滄湭澹版槑寮€婧愯鍙紝鐩稿叧鏉冨埄褰掑師浣滆€咃紱濡傚師浣滆€呮彁鍑哄紓璁紝鏈」鐩皢绔嬪嵆涓嬫灦銆?
 ---
 
-# 关于维护：可能不更新了
+## 鏀寔鐨勫钩鍙?
+|        | Trae          | WorkBuddy     |
+| ------ | ------------- | ------------- |
+| 鍔犺处鍙?  | 鎶栭煶鎵爜          | 寰俊鎵爜          |
+| 绛惧埌鍐呭  | 姣忔棩绉垎棰嗗彇        | 姣忔棩绛惧埌          |
+| 鍒楄〃鏄剧ず  | 鍓╀綑绉垎銆佹渶鏃╁埌鏈?    | 鍓╀綑绉垎銆佹渶鏃╁埌鏈?    |
 
-作者是**高中生**，课业为主。所以先说清楚：
-
-- **这个项目可能不会继续维护，就这一版。**
-- 不保证修 bug，不保证适配平台接口变更，不保证回 issue 或 PR。
-- 平台一改接口就可能失效，届时请自行修改或弃用，别指望这里有人跟。
-- 但代码是完整的：`baseline/` 有打补丁前的产物，`tools/patch.py` 是可读的补丁脚本，`deploy.ps1` 是一键部署。**改坏了能回滚，想自己接着改也够用。**
-
-能用就用，不承诺任何后续。
-
+涓や釜骞冲彴鍏辩敤涓€濂楅儴缃层€佷竴濂?`KV`锛屾暟鎹寜 `trae:` / `wb:` 鍓嶇紑闅旂銆?
 ---
 
-# 免责协议
-
-**使用本项目前请完整阅读。继续使用即视为无条件接受以下全部条款。**
-
-1. **本项目与官方无关。** 与 Trae、WorkBuddy、Qoder 及其任何关联公司、运营方均无任何关系，未获授权、未获认可、未获背书。名称仅用于描述功能对象。
-2. **所有接口均为逆向所得。** 平台方随时可能修改接口、加密方式或风控策略，导致功能失效、账号异常或数据丢失，本项目不对可用性与稳定性作任何承诺。
-3. **账号风险自负。** 自动签到、领取积分等行为可能违反平台服务条款，可能导致限流、清空积分、封禁账号。**使用即视为你自愿承担全部后果**，作者不承担任何责任。
-4. **密钥与数据由你自行保管。** 所有账号令牌加密后存放在**你自己的** Cloudflare KV 中，`MASTER_KEY` 一旦丢失无法找回。作者无法访问、不会收集、也无能力恢复你的任何数据。
-5. **不作任何担保。** 本软件按「现状」提供，不附带任何明示或暗示的担保，包括但不限于适销性、特定用途适用性、无侵权。因使用或无法使用本软件导致的任何直接、间接、附带、惩罚性损失（含利润损失、数据丢失、账号损失），作者一律不承担责任。
-6. **上游归属。** 核心代码来自 [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin)，本项目是在其部署产物上做的增强，非原作者发布版。原作未声明开源许可，相关权利归原作者；如原作者提出异议，本项目将立即下架。
-7. **禁止商用与售卖。** 不得将本项目或其修改版用于售卖、付费代部署、引流收费等商业用途，不得移除本免责协议。
-8. **合规义务在使用者。** 你需自行确认所在地区法律与平台条款允许此类自动化操作，因违规产生的法律责任由你承担。
-
-**不接受以上条款，请立即停止使用并删除本项目全部内容。**
-
+## 鍔熻兘鐗规€?
+1. **鑷姩绛惧埌**锛欳ron 瀹氭椂璺戯紝鎴栨墜鍔ㄧ偣銆屽叏閮ㄧ鍒般€嶃€佹墦 `/cron`銆乣/api/run-all`锛屽悓涓€濂?`runAll()` 閾捐矾锛岀瀹屽繀鍙戞眹鎬婚€氱煡銆?2. **姣忚处鍙峰墿浣欑Н鍒?+ 鍒版湡鏃堕棿**锛氱洿鎺ユ煡骞冲彴璧勬簮鎺ュ彛锛屾樉绀恒€岃繕鏈変綑棰濈殑鍖呴噷鏈€鏃╄繃鏈熺殑閭ｄ竴涓€嶏紝鐐瑰紑琛屽唴鏄庣粏鍙湅鍏ㄩ儴绉垎鍖呫€?3. **鏀剁泭瓒嬪娍**锛氭瘡杞鍒板悗鎶婂綋鏃ユ暟鎹啓杩?KV `hist:log:{platform}`锛屾粴鍔ㄤ繚鐣?120 澶╋紝鍓嶇鐢?30 澶╁埌璐︽姌绾裤€?4. **閫氱煡缁撴灉鍙**锛氭瘡娆￠€氱煡缁撴灉鍐欒繘 KV `notify:last`锛岄〉闈㈠彸涓婅鏄剧ず銆岄€氱煡 HH:MM 宸插彂 / 澶辫触銆嶃€?5. **鍙屼繚闄?GitHub 閫氶亾**锛歐orker 姣忔瀹氭椂璺戝畬锛岃繕浼氳Е鍙戝彟涓€涓粨搴撶殑 GitHub Actions workflow锛堣涓嬫枃 Secrets 璇存槑锛夈€?
 ---
 
-# Trae + WorkBuddy + Qoder 每日签到 · Cloudflare Worker（增强版）
-
-把三个平台的每日签到搬到云端：**不用开电脑、不用装客户端、不用守时间**。各登录一次把账号托管进去，之后 Worker 自己续期令牌、按时签到，签完给你发消息。
-
-全部代码在 `worker.js` 一个文件里，没有构建、没有依赖，粘进 Cloudflare 网页控制台就能跑。
-
-|        | Trae         | WorkBuddy | Qoder              |
-| ------ | ------------ | --------- | ------------------ |
-| 加账号    | 抖音扫码         | 微信扫码      | 官网设备授权（国内版）        |
-| 签到内容   | 每日积分领取       | 每日签到      | 每日活动领取（credits）    |
-| 列表显示   | **剩余积分、最早到期** | **剩余积分、最早到期** | 余额、本次到账           |
-
-三个平台共用一套部署、一个 KV，数据按 `trae:` / `wb:` / `qoder:` 前缀隔离。
-
-> **第一次装？看 [INSTALL.md](INSTALL.md)** —— 从建 Worker 到验证通知，全程网页操作，约 5 分钟。
-
-> 本项目基于 [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin) 的部署产物做增强，不是原作的发布版。部署方式、扫码流程、接口逆向成果都归原作者，原作未声明开源许可，如原作者有异议请联系下架。详见上方的**免责协议**第 6 条。
-
+## 鏋舵瀯涓庢暟鎹瓨鍌?
+- **鍗曟枃浠?*锛歚worker.js` 鏄墦鍖呬骇鐗╋紝鐩存帴閮ㄧ讲锛屼笉鑳藉啀浜ょ粰 esbuild 浜屾鎵撳寘銆?- **涓や釜骞冲彴妯″潡**锛歚Trae`銆乣WorkBuddy` 涓や釜妯″潡鍚勮嚜澶勭悊鐧诲綍鎬併€佷护鐗岀画鏈熶笌绛惧埌锛涢《灞?`index_default` 缁熶竴閴存潈銆佽皟搴︺€佸彂閫氱煡銆佸啓蹇収銆?- **KV 瀛樺偍锛堢粺涓€ `env.KV` + 鍓嶇紑锛?*锛?  - `trae:*` / `wb:*`锛氬悇骞冲彴璐﹀彿銆佺櫥褰曟€?  - `bal:cache`锛氫綑棰濈紦瀛橈紙2 鍒嗛挓锛?  - `hist:log:trae` / `hist:log:wb`锛?20 澶╃鍒板巻鍙?  - `notify:config` / `notify:last`锛氶€氱煡閰嶇疆涓庢渶杩戠粨鏋?  - `daydone:*`锛氬綋鏃ュ箓绛夋爣璁帮紙宸茬鍒欒烦杩囷紝涓嶉噸澶嶅彂閫氱煡锛?- **鍔犲瘑**锛氳处鍙蜂护鐗岀敤 `MASTER_KEY` 缁?HKDF-SHA256 娲剧敓瀛愬瘑閽ュ悗 AES-GCM 鍔犲瘑瀛樿繘 KV锛屼笉钀芥槑鏂囥€?- **瀵嗛挜鐨勭湡鐩?*锛氫唬鐮侀噷 `traeEnv()` / `wbEnv()` 鍒嗗埆鎶?`TRAE_MASTER_KEY` / `WB_MASTER_KEY` 濉垚鍚屼竴涓?`env.MASTER_KEY`锛宍kvFor()` 涔熺粺涓€璧?`env.KV` 鍔犲墠缂€銆傛墍浠?*瀹為檯鐢熸晥鐨勫姞瀵嗗瘑閽ュ彧鏈変竴涓?`MASTER_KEY`**锛沗TRAE_KV` / `WB_KV`銆乣TRAE_MASTER_KEY` / `WB_MASTER_KEY` 鏄嚎涓婁繚鐣欑殑鍏煎缁戝畾銆?
 ---
 
-## 本版本相比原作的改动
+## 鐜瑕佹眰
 
-**1. 修复：定时任务不发通知**
-
-原作的 `scheduled()` 只循环调三个平台各自的签到函数，**从头到尾没有调用 `notifyRun`**。所以 Cloudflare 的 Cron 跑完就静默结束，一条通知都不推；只有手点「全部签到」或外部打 `/cron` 才会发。
-
-本版把定时路径改成走 `runAll()`，和手动按钮同一条链路，签完必发汇总。
-
-**2. 新增：每账号剩余积分 + 到期时间**
-
-原作账号表的「累计」是本工具自己记的领取量，不是余额。本版直接查平台的资源接口：
-
-| 平台 | 接口 | 剩余积分 | 到期 |
-| --- | --- | --- | --- |
-| Trae | `user_current_entitlement_list` | `total_balance` | 逐包 `expire_time`，取最早 |
-| WorkBuddy | `get-user-resource-summary`（**注意没有 `/v2` 前缀**） | `TotalCredits` | packages 的 `DeductionEndTime` |
-| WorkBuddy | `get-user-resource-free/paid-packages` | `Accounts[].CapacityRemain` | 同上 |
-| Qoder | `me/campaigns` | 活动额度字段 | `endTime` |
-
-一个账号通常有十几个积分包、到期日各不相同，所以显示的是「还有余额的包里最早过期的那一个」，点开行内明细能看全部。
-
-**3. 新增：收益趋势**
-
-每轮签到后把当日数据写进 KV `hist:log:{platform}`，滚动保留 120 天。前端画 30 天到账折线，配今日到账、连签天数、异常数。
-
-**4. 新增：通知结果可见**
-
-每次通知的结果写进 KV `notify:last`，页面右上角显示「通知 23:37 已发 / 失败」。发没发一眼能看出，不用猜。
-
+- 涓€涓?Cloudflare 璐﹀彿锛堝厤璐圭増澶熺敤锛學orkers 鍏嶈垂棰濆害姣忓ぉ 10 涓囨璇锋眰锛?- 鏂瑰紡涓€锛坄wb_deploy.mjs`锛夛細鏈満鏈?Node.js
+- 鏂瑰紡浜岋紙wrangler锛夛細鏈満鑳借 `wrangler`锛堥€氳繃 npm/pnpm锛?- 涓€涓瘑鐮佺鐞嗗櫒锛歚MASTER_KEY` 涓?`ADMIN_TOKEN` 涓簡閮藉彧鑳介噸缃?
 ---
 
-## 一、部署
+## 閮ㄧ讲姝ラ
 
-全程在 Cloudflare 网页控制台完成，不用装工具、不用命令行。
+涓ょ鏂瑰紡浠婚€夊叾涓€锛屼簩鑰呴儴缃茬殑閮芥槸鍚屼竴涓?`worker.js` 鎵撳寘浜х墿銆?
+### 鏂瑰紡涓€锛歚wb_deploy.mjs`锛堢函 fetch锛屼笉闇€瑕?wrangler锛?
+鑴氭湰璇诲彇鐜鍙橀噺骞惰皟鐢?Cloudflare API 涓婁紶鑴氭湰锛岄渶瑕佽繖浜涚幆澧冨彉閲忥細
 
-1. [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create**，起个名字（如 `signin-all`）
-2. 点 **Edit code**，把 `worker.js` 全文粘进去 → **Deploy**
-3. 回 Worker 设置页，加这几个绑定：
-
-| 类型 | 名称 | 值 |
+| 鐜鍙橀噺 | 蹇呴渶 | 璇存槑 |
 | --- | --- | --- |
-| KV Namespace 绑定 | `KV` | 先到 **Storage & Databases → KV** 建一个命名空间，回来选中 |
-| Secret | `MASTER_KEY` | 32 字节随机值的 base64，用来加密所有令牌 |
-| Secret | `ADMIN_TOKEN` | 你自己定的**页面登录密码** |
+| `CLOUDFLARE_API_TOKEN` | 鉁?| Cloudflare API 浠ょ墝 |
+| `CLOUDFLARE_ACCOUNT_ID` | 鏈夐粯璁ゅ€?| 璐︽埛 ID锛岃剼鏈唴缃粯璁ゅ€?|
+| `CLOUDFLARE_KV_NAMESPACE_ID` | 鉁?| KV 鍛藉悕绌洪棿 `KV` 鐨?id |
+| `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | 鉁?| `TRAE_KV` 鐨?id |
+| `CLOUDFLARE_WB_KV_NAMESPACE_ID` | 鉁?| `WB_KV` 鐨?id |
 
-生成主密钥：浏览器 F12 → Console 里跑
+缂轰换涓€涓繀闇€鍙橀噺锛岃剼鏈細鐩存帴鎶ラ敊閫€鍑恒€備笁涓?KV 缁戝畾蹇呴』榻愬叏锛屽惁鍒欓儴缃蹭細鎶婄嚎涓婂凡鏈夌粦瀹氭竻鎺夈€?
+```bash
+export CLOUDFLARE_API_TOKEN='<浣犵殑浠ょ墝>'
+export CLOUDFLARE_ACCOUNT_ID='<浣犵殑璐︽埛 id>'
+export CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
+export CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
+export CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
+node wb_deploy.mjs
+```
+
+Windows PowerShell 绛変环鍐欐硶锛?
+```powershell
+$env:CLOUDFLARE_API_TOKEN='<浣犵殑浠ょ墝>'
+$env:CLOUDFLARE_ACCOUNT_ID='<浣犵殑璐︽埛 id>'
+$env:CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
+$env:CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
+$env:CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
+node wb_deploy.mjs
+```
+
+> `wb_deploy.mjs` 褰撳墠涓嶆鏌?PUT 鍝嶅簲鐘舵€侊紝鎴愬姛涓庡惁闇€鑷繁鐪嬪搷搴斾綋閲岀殑 `success` 瀛楁锛屾垨闅忓悗璁块棶椤甸潰纭銆?
+### 鏂瑰紡浜岋細`wrangler deploy --no-bundle`
+
+`wrangler.toml` 宸插０鏄庡ソ涓変釜 KV 缁戝畾涓?`[vars]`锛屾敼濂借嚜宸辩殑鍚嶅瓧涓?KV id 鍚庣洿鎺ラ儴缃诧細
+
+```bash
+npm i -g wrangler
+wrangler login
+wrangler kv namespace create KV       # 璁颁笅杩斿洖鐨?id锛屽～杩?wrangler.toml
+wrangler kv namespace create TRAE_KV
+wrangler kv namespace create WB_KV
+# 鏀?wrangler.toml 鐨?name 涓庝笁涓?KV id
+wrangler secret put ADMIN_TOKEN
+wrangler secret put MASTER_KEY
+wrangler secret put GH_PAT
+wrangler deploy --no-bundle
+```
+
+> **`--no-bundle` 蹇呴』鍔?*锛歚worker.js` 宸茬粡鏄墦鍖呬骇鐗╋紝鍐嶈 esbuild 澶勭悊涓€閬嶅彧浼氬紩鍏ラ闄┿€?>
+> 鐢?`wrangler.toml` 閮ㄧ讲鏃讹紝**绾夸笂鏈夌殑缁戝畾蹇呴』鍏ㄩ儴澹版槑**锛圞V銆乸lain text 鍙橀噺锛夛紝鍚﹀垯閮ㄧ讲鍚庝細琚竻鎺夛紱Secrets 涓嶅湪 toml 閲屽０鏄庯紝wrangler 涓嶄細鍒犻櫎绾夸笂宸叉湁鐨?Secret銆?
+---
+
+## Secrets 涓庡彉閲忚鏄?
+### Secrets
+
+| Secret | 蹇呴渶 | 璇存槑 |
+| --- | --- | --- |
+| `ADMIN_TOKEN` | 鉁?| 鎺у埗鍙扮櫥褰曞瘑鐮?+ 绠＄悊鎺ュ彛閴存潈锛岃嚜琛岃缃紝寤鸿 16 浣嶄互涓?|
+| `MASTER_KEY` | 鉁?| 鍞竴瀹為檯鐢熸晥鐨勫姞瀵嗗瘑閽ワ細32 瀛楄妭闅忔満鍊肩殑 base64锛?4 瀛楃锛宍=` 缁撳熬锛夛紝鍔犲瘑鎵€鏈夎处鍙蜂护鐗屻€?*涓㈠け = 鍏ㄩ儴閲嶆柊鎵爜** |
+| `GH_PAT` | 鉁咃紙鐢ㄤ簬鍙岄€氶亾锛?| GitHub Personal Access Token锛岃Е鍙戝彟涓€涓粨搴撶殑 Actions workflow |
+| `TRAE_MASTER_KEY` | 鍏煎淇濈暀 | 浠ｇ爜涓敱 `traeEnv()` 鐢?`MASTER_KEY` 濉厖锛屽疄闄呬笉鍗曠嫭璇?|
+| `WB_MASTER_KEY` | 鍏煎淇濈暀 | 浠ｇ爜涓敱 `wbEnv()` 鐢?`MASTER_KEY` 濉厖锛屽疄闄呬笉鍗曠嫭璇?|
+| `QODER_MASTER_KEY` | 鍘嗗彶閬楃暀 | 浠ｇ爜涓凡鏃?Qoder 閫昏緫锛屼笉鍐嶄娇鐢?|
+| `CRON_SECRET` | 鍙€?| `/cron` 鐙珛閴存潈瀵嗛挜锛涙湭閰嶇疆鏃跺洖閫€鐢?`ADMIN_TOKEN` |
+
+鐢熸垚 `MASTER_KEY`锛堟祻瑙堝櫒 F12 鈫?Console锛夛細
 
 ```js
 btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 ```
 
-> 结果一定是 **44 个字符、以 `=` 结尾**。`MASTER_KEY` 丢了 = KV 里的令牌全解不开，只能重新扫码，**存进密码管理器**。
-
-4. **Settings → Triggers → Cron Triggers** 加至少一条：`10 0 * * *`（北京 08:10）
-
----
-
-## 二、添加账号
-
-打开 `https://<你的 Worker>.<子域>.workers.dev`，输入 `ADMIN_TOKEN` 登录，按平台添加。
-
-### Trae：抖音扫码
-
-点「添加账号」→ 抖音扫码确认 → 浏览器会跳到一个**打不开的** `127.0.0.1` 页面（正常）→ 复制地址栏整段链接，回控制台粘到右侧输入框（粘贴即生效）。
-
-> 粘的是扫码之后那个 `127.0.0.1:xxxx/...` 的地址，不是前面授权页的地址。
-
-### WorkBuddy：微信扫码
-
-点「添加账号」→ 新窗口打开官方登录页 → 微信扫码确认 → 账号自动出现，窗口自动关闭。二维码约 5–6 分钟有效。
-
-> 官方登录页禁止被内嵌，所以是新窗口而不是内嵌弹窗。
-
-### Qoder：国内版设备授权
-
-点「添加账号（国内版）」→ 在新窗口登录并确认授权 → Worker 轮询到结果后自动入库。
-
----
-
-## 三、控制台
-
-顶栏「今日已签」是三个平台合计；「全部签到」三个平台一起跑；标签页分别管理。
-
-本版在标签页上方多了两张卡：
-
-**各账号剩余积分**：顶部是三个平台的合计，下面可滚动列表逐账号显示「剩余积分 + 还剩几天到期」。点击任意一行展开积分包明细（每包剩余 + 到期）。快到期的（≤7 天）标黄，过期的标红，长期包显示「长期」。
-
-**收益趋势**：三个平台各一格，显示剩余/累计、今日到账、连签天数、近 30 天到账折线。右上角是上次通知的状态和时间。
-
-账号状态含义同原作：
-
-| 状态 | 含义 |
-| --- | --- |
-| 已签 | 今天签上了，下方显示到账金额 |
-| 今日未签 | 还没跑，或还没到定时时间 |
-| 无可领 | 接口通了但没有可领项 |
-| 限流 N 分钟 | 服务端限流，已按账号冷却，到点自动重试 |
-| 待确认 | 提交成功但没收到回执，下一轮再查 |
-| 签到失败 | 请求出错，下方显示原因 |
-| 令牌失效 | 登录态失效，删掉重新添加 |
-
----
-
-## 四、定时任务
-
-Cloudflare 的 Cron **只认 UTC**，换算是 **北京 = UTC + 8**。
-
-| 设置 | Cron | 北京时间 |
+缁撴灉涓€瀹氭槸 **44 涓瓧绗︺€佷互 `=` 缁撳熬**銆?
+### 鏂囨湰鍙橀噺锛坴ars锛?
+| 鍙橀噺 | 鍊?| 璇存槑 |
 | --- | --- | --- |
-| 必设 | `10 0 * * *` | 08:10 |
-| 可选 | `37 15 * * *` | 23:37 |
-| 可选 | `17 4 * * *` | 12:17 |
+| `GH_REF` | `main` | 瑙﹀彂 workflow 鐨勫垎鏀?|
+| `GH_REPO` | `king78big/workbuddy-daily-actions` | 琚Е鍙戠殑 GitHub 浠撳簱 |
+| `GH_WORKFLOW` | `workbuddy.yml` | 琚Е鍙戠殑 workflow 鏂囦欢鍚?|
 
-配置位置：Worker → **Settings → Triggers → Cron Triggers → Add**。
+Worker 鐨?`scheduled` 姣忔璺戝畬绛惧埌鍚庯紝浼氶€氳繃 `GH_PAT` 璋冪敤 GitHub Actions `dispatches` 鎺ュ彛瑙﹀彂 `king78big/workbuddy-daily-actions` 鐨?`workbuddy.yml`锛坄/trigger-github` 鎺ュ彛涔熷彲鎵嬪姩瑙﹀彂锛夈€?
+### KV 鍛藉悕绌洪棿缁戝畾
 
-> 签到接口幂等，多跑几次不会重复加分。每跑一次都会发一条通知——不想一天收三条的话，只留 `10 0 * * *` 就够了。
+`wrangler.toml` 澹版槑浜嗕笁涓粦瀹氾細`KV`銆乣TRAE_KV`銆乣WB_KV`銆備唬鐮佸疄闄呯粺涓€璧?`env.KV` 鍔犲墠缂€锛坄trae:` / `wb:`锛夛紝浣?*涓変釜缁戝畾閮ㄧ讲鏃堕兘瑕佸０鏄庡叏**锛屽惁鍒?`wrangler` / `wb_deploy.mjs` 浼氭竻鎺夌嚎涓婂凡鏈夌粦瀹氥€?
+---
+
+## 鎺ュ彛鍒楄〃
+
+閴存潈鏂瑰紡锛氱鐞嗘帴鍙ｇ敤 `X-Admin-Token` 璇锋眰澶达紙鎴?`Authorization: Bearer <token>`銆乣?token=<token>`锛夛紱`/cron` 鐢?`X-Cron-Secret` 鎴?`?key=`锛堝洖閫€ `ADMIN_TOKEN`锛夈€?
+| 璺緞 | 鏂规硶 | 閴存潈 | 璇存槑 |
+| --- | --- | --- | --- |
+| `/` 鎴?`/index.html` | GET | 椤甸潰鍐呯櫥褰?| 鎺у埗鍙伴〉闈?|
+| `/cron` | GET | Cron Secret | 鎵嬪姩瑙﹀彂鍏ㄩ噺绛惧埌锛堝綋鏃ュ凡绛惧垯骞傜瓑鐭矾锛?|
+| `/oauth/callback` | GET | 鏃?| Trae OAuth 鍥炶皟 |
+| `/oauth/probe` | GET | 鏃?| 鎺㈤拡锛岃繑鍥?`ok` |
+| `/api/ping` | GET | ADMIN_TOKEN | 瀛樻椿妫€鏌?|
+| `/api/run-all` | POST | ADMIN_TOKEN | 鎵嬪姩鍏ㄩ噺绛惧埌锛坄?force=1` 寮哄埗锛?|
+| `/api/balance` | GET | ADMIN_TOKEN | 鍚勫钩鍙颁綑棰濓紙`?force=1` 寮哄埗鍒锋柊锛岄粯璁?2 鍒嗛挓缂撳瓨锛?|
+| `/api/history` | GET | ADMIN_TOKEN | 绛惧埌鍘嗗彶锛坄?days=N`锛変笌鏈€杩戦€氱煡鐘舵€?|
+| `/api/snapshot` | POST | ADMIN_TOKEN | 鍐欏綋鏃ュ揩鐓?|
+| `/api/notify` | GET/POST | ADMIN_TOKEN | 璇诲彇 / 淇濆瓨閫氱煡閰嶇疆 |
+| `/api/notify/test` | POST | ADMIN_TOKEN | 鍙戦€佹祴璇曢€氱煡 |
+| `/qq/openid-helper.mjs` | GET | 鏃?| QQ openid 杈呭姪鑴氭湰 |
+| `/trae` 鎴?`/wb` | GET | 鏃?| 302 閲嶅畾鍚戝洖棣栭〉 |
+| `/trae/*` | * | 瀛愭ā鍧楄嚜琛岄壌鏉?| 杞彂 Trae 骞冲彴鎺ュ彛锛堝惈 `/trae/api/run`锛?|
+| `/wb/*` | * | 瀛愭ā鍧楄嚜琛岄壌鏉?| 杞彂 WorkBuddy 骞冲彴鎺ュ彛 |
+| `/trigger-github` | GET/POST | ADMIN_TOKEN | 瑙﹀彂 GitHub Actions workflow |
+| 鍏跺畠 | * | 鈥?| 杩斿洖 `{"error":"not found"}` 404 |
 
 ---
 
-## 五、通知设置
+## 瀹氭椂浠诲姟锛圕ron锛?
+Cloudflare Cron **鍙 UTC**锛屾崲绠椾负 **鍖椾含鏃堕棿 = UTC + 8**銆俙wrangler.toml` 榛樿宸查厤锛?
+| Cron | 鍖椾含鏃堕棿 |
+| --- | --- |
+| `10 0 * * *` | 08:10 |
 
-控制台右上角「通知」按钮里填，两种通道可同时开：
+鎯充竴澶╄窇澶氭鍙啀鍔狅紙姣忚窇涓€娆″彂涓€鏉￠€氱煡锛夛細
 
-- **Telegram**：填 Bot Token 和 chat_id
-- **QQ 机器人**：填 AppID、Secret、openid（C2C 私聊）
+| Cron | 鍖椾含鏃堕棿 |
+| --- | --- |
+| `10 0 * * *` | 08:10 |
+| `17 4 * * *` | 12:17 |
+| `37 15 * * *` | 23:37 |
 
-配置用 `MASTER_KEY` 加密后存在 KV 的 `notify:config`，不落明文。填完可以点「测试」发一条样例消息。
+閰嶇疆浣嶇疆锛歐orker 鈫?Settings 鈫?Triggers 鈫?Cron Triggers銆傜鍒版帴鍙ｅ箓绛夛紝澶氳窇涓嶄細閲嶅鍔犲垎锛屼絾姣忔閮戒細鍙戜竴鏉￠€氱煡锛涗笉鎯充竴澶╂敹澶氭潯锛屽彧鐣?`10 0 * * *` 鍗冲彲銆?
+---
 
-> **QQ 官方机器人有主动消息配额**，配额用完那一条就推不出去。看重「每天必达」的话，让 Telegram 当主通道。
+## 甯歌闂
+
+**瀹氭椂浠诲姟涓轰粈涔堜笉鍙戦€氱煡锛?*
+鍏堢湅椤甸潰鍙充笂瑙掓湁娌℃湁銆岄€氱煡 HH:MM 澶辫触銆嶏細鏈夊氨鏄彂鍑哄幓浜嗕絾瀵规柟鎷掓敹锛圦Q 閰嶉鐢ㄥ畬绛夛級锛屾病鏈夊氨鏄病璺戞垨娌￠厤閫氱煡銆?
+**浣欓鍜屽鎴风鏄剧ず鐨勫樊鍑犲崄锛?*
+鎺ュ彛杩斿洖鐨勬槸瀹炴椂鍊硷紝椤甸潰鏈?2 鍒嗛挓缂撳瓨锛堢偣鍙充笂瑙掓椂闂村己鍒跺埛鏂帮級銆傜偣寮€璐﹀彿琛岀湅绉垎鍖呮槑缁嗭紝鑳藉涓婃槸鍝竴涓寘銆?
+**`MASTER_KEY` 涓簡浼氭€庢牱锛?*
+鎵€鏈夎处鍙蜂护鐗岃В涓嶅紑锛岀瓑鍚屼簬鍏ㄩ儴閲嶆柊鎵爜銆傛病鏈夊悗闂紝鎵句笉鍥炴潵銆?
+**涓轰粈涔堝彧鏈変竴涓?`MASTER_KEY`锛?*
+浠ｇ爜閲?`traeEnv()` / `wbEnv()` 閮芥妸骞冲彴瀛愭ā鍧楃殑 `*_MASTER_KEY` 濉垚鍚屼竴涓?`env.MASTER_KEY`锛屾墍浠ュ彧闇€缁存姢涓€涓姞瀵嗗瘑閽ャ€?
+---
+
+## 鍏嶈矗鍗忚
+
+**浣跨敤鏈」鐩墠璇峰畬鏁撮槄璇汇€傜户缁娇鐢ㄥ嵆瑙嗕负鏃犳潯浠舵帴鍙椾互涓嬪叏閮ㄦ潯娆俱€?*
+
+1. **鏈」鐩笌瀹樻柟鏃犲叧銆?* 涓?Trae銆乄orkBuddy 鍙婂叾浠讳綍鍏宠仈鍏徃銆佽繍钀ユ柟鍧囨棤浠讳綍鍏崇郴锛屾湭鑾锋巿鏉冦€佹湭鑾疯鍙€佹湭鑾疯儗涔︺€傚悕绉颁粎鐢ㄤ簬鎻忚堪鍔熻兘瀵硅薄銆?2. **鎵€鏈夋帴鍙ｅ潎涓洪€嗗悜鎵€寰椼€?* 骞冲彴鏂归殢鏃跺彲鑳戒慨鏀规帴鍙ｃ€佸姞瀵嗘柟寮忔垨椋庢帶绛栫暐锛屽鑷村姛鑳藉け鏁堛€佽处鍙峰紓甯告垨鏁版嵁涓㈠け锛屾湰椤圭洰涓嶅鍙敤鎬т笌绋冲畾鎬т綔浠讳綍鎵胯銆?3. **璐﹀彿椋庨櫓鑷礋銆?* 鑷姩绛惧埌銆侀鍙栫Н鍒嗙瓑琛屼负鍙兘杩濆弽骞冲彴鏈嶅姟鏉℃锛屽彲鑳藉鑷撮檺娴併€佹竻绌虹Н鍒嗐€佸皝绂佽处鍙枫€備娇鐢ㄥ嵆瑙嗕负浣犺嚜鎰挎壙鎷呭叏閮ㄥ悗鏋滐紝浣滆€呬笉鎵挎媴浠讳綍璐ｄ换銆?4. **瀵嗛挜涓庢暟鎹敱浣犺嚜琛屼繚绠°€?* 鎵€鏈夎处鍙蜂护鐗屽姞瀵嗗悗瀛樻斁鍦ㄤ綘鑷繁鐨?Cloudflare KV 涓紝`MASTER_KEY` 涓€鏃︿涪澶辨棤娉曟壘鍥炪€備綔鑰呮棤娉曡闂€佷笉浼氭敹闆嗐€佷篃鏃犺兘鍔涙仮澶嶄綘鐨勪换浣曟暟鎹€?5. **涓嶄綔浠讳綍鎷呬繚銆?* 鏈蒋浠舵寜銆岀幇鐘躲€嶆彁渚涳紝涓嶉檮甯︿换浣曟槑绀烘垨鏆楃ず鐨勬媴淇濄€傚洜浣跨敤鎴栨棤娉曚娇鐢ㄦ湰杞欢瀵艰嚧鐨勪换浣曠洿鎺ャ€侀棿鎺ャ€侀檮甯︺€佹儵缃氭€ф崯澶憋紝浣滆€呬竴寰嬩笉鎵挎媴璐ｄ换銆?6. **涓婃父褰掑睘銆?* 鏍稿績浠ｇ爜鏉ヨ嚜 [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin)锛屾湰椤圭洰鏄湪鍏堕儴缃蹭骇鐗╀笂鍋氱殑澧炲己锛岄潪鍘熶綔鑰呭彂甯冪増銆傚師浣滄湭澹版槑寮€婧愯鍙紝鐩稿叧鏉冨埄褰掑師浣滆€咃紱濡傚師浣滆€呮彁鍑哄紓璁紝鏈」鐩皢绔嬪嵆涓嬫灦銆?7. **绂佹鍟嗙敤涓庡敭鍗栥€?* 涓嶅緱灏嗘湰椤圭洰鎴栧叾淇敼鐗堢敤浜庡敭鍗栥€佷粯璐逛唬閮ㄧ讲銆佸紩娴佹敹璐圭瓑鍟嗕笟鐢ㄩ€旓紝涓嶅緱绉婚櫎鏈厤璐ｅ崗璁€?8. **鍚堣涔夊姟鍦ㄤ娇鐢ㄨ€呫€?* 浣犻渶鑷纭鎵€鍦ㄥ湴鍖烘硶寰嬩笌骞冲彴鏉℃鍏佽姝ょ被鑷姩鍖栨搷浣滐紝鍥犺繚瑙勪骇鐢熺殑娉曞緥璐ｄ换鐢变綘鎵挎媴銆?
+**涓嶆帴鍙椾互涓婃潯娆撅紝璇风珛鍗冲仠姝娇鐢ㄥ苟鍒犻櫎鏈」鐩叏閮ㄥ唴瀹广€?*
 
 ---
 
-## 六、常见问题
-
-**定时任务为什么不发通知？**
-原作 bug：`scheduled()` 从不调 `notifyRun`。本版已修。如果你的实例还是不发，先看页面右上角有没有「通知 HH:MM 失败」——有就是发出去但对方拒收，没有就是压根没跑。
-
-**余额和客户端显示的差几十？**
-接口返回的是实时值，页面有 2 分钟缓存（点右上角时间可以强制刷新）。客户端可能把不同来源的包分开算，或者你刚用掉了一些。点开账号行看积分包明细，能对上是哪一个包。
-
-**为什么 WorkBuddy 显示「累计」？**
-如果拿的是签到活动接口，`total_credits` 是活动期内累计领取量。本版已改成读 `get-user-resource-summary` 的 `TotalCredits`，那才是真余额。页面上「剩余」和「累计」两个词是有意区分的。
-
-**`MASTER_KEY` 丢了会怎样？**
-所有账号令牌解不开，等同于全部要重新扫码。没有后门，也找不回来。
-
-**我只想要原作的功能，不要这些增强？**
-用 `baseline/worker.baseline.js`，那是打补丁前的产物，直接部署即可。
-
----
-
-## 七、注意与免责
-
-- 原作和非官方工具，三个平台的接口都是逆向所得，随时可能变。
-- 签到、刷积分行为可能违反平台服务条款，账号风险自负。
-- 多账号、批量更容易触发风控，建议只给自己的账号用。
-- 本版会读账号令牌去查余额——令牌在 Worker 内存里必然有一刻是明文，用不用取决于你是否信任自己部署的 Worker。
-
----
-
-## 附：命令行部署（可选）
-
-网页控制台够用。想用命令行的话：
-
-```bash
-wrangler deploy --no-bundle
-```
-
-**`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
-
-用 `wrangler.toml` 部署时，**必须把线上所有 binding 都声明全**（KV、plain text 变量）。Secrets 不用声明，部署时不会被删。`wrangler.toml` 里的 KV id 全是占位符，换成你自己的（`wrangler kv namespace create KV` 会返回）。
-
-### 重新生成 worker.js
-
-补丁是打在打包产物上的，不是源码：
-
-```bash
-python tools/patch.py baseline/worker.baseline.js worker.js
-```
-
-脚本逐处校验锚点唯一性，失配就 `ANCHOR FAIL` 退出，不会产出半成品。
+## 闄勶細浠撳簱涓庡煙鍚?
+- GitHub 浠撳簱锛歨ttps://github.com/king78big/workbuddy-checkin-live
+- Release v2.0.0锛歨ttps://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0
+- 鐢熶骇鍩熷悕锛歨ttps://work.king1337.xyz/ 銆?https://workbuddy-checkin.king78big.workers.dev/
+- 閮ㄧ讲浠ょ墝锛氬啓鍦?`CLOUDFLARE_TOKEN.md`锛堝凡鍔犲叆 `.gitignore`锛夛紝涓嶈鎻愪氦鍒?git銆佷笉瑕佽创杩涜亰澶?issue/鎴浘銆?
