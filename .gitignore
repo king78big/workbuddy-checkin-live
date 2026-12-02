@@ -19,3 +19,6 @@ _SECURITY_AUDIT.md
 
 # 本地备份
 *.bak-*
+
+# 临时截图
+_shots/
