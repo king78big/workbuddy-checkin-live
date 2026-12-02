@@ -15,27 +15,52 @@
 - 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
 - 你想托管的那几个平台的登录方式（Trae 用抖音、WorkBuddy 用微信）
 - 一个密码管理器：`MASTER_KEY` 与 `ADMIN_TOKEN` 丢了都只能重置，没有找回途径
-- 方式一需要 Node.js；方式二需要能装 `wrangler`
-
-> 部署令牌（如果已有）写在 `CLOUDFLARE_TOKEN.md`（已加入 `.gitignore`），不要提交到 git、不要贴进聊天/issue/截图。
+- 一键部署需要浏览器登录 Cloudflare；方式一需要能装 `wrangler`；方式二需要 Node.js
 
 ---
 
-## 方式一：`wb_deploy.mjs`（一键，推荐）
+## 一键部署（首选）
 
-脚本是纯 fetch，不需要 wrangler，读取环境变量后调用 Cloudflare API 上传 `worker.js`（附带绑定与 plain text 变量）。
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-需要以下环境变量：
+点按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）、`GH_PAT`（双通道，可选）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
+
+---
+
+## 方式一：`wrangler deploy --no-bundle`（手动）
+
+`wrangler.toml` 已声明好唯一的 `KV` 绑定（id 留空，部署时自动创建）与 `[vars]`、Cron，改好自己的 Worker 名字后部署：
+
+```bash
+npm i -g wrangler
+wrangler login
+# KV id 留空即可，Cloudflare 会自动创建命名空间并绑定；
+# 如需手动指定：wrangler kv namespace create KV，再把返回 id 填进 wrangler.toml
+wrangler secret put ADMIN_TOKEN
+wrangler secret put MASTER_KEY
+wrangler secret put GH_PAT
+wrangler deploy --no-bundle
+```
+
+> **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
+
+---
+
+## 方式二：`wb_deploy.mjs`（备选，纯 fetch，不需要 wrangler）
+
+脚本是纯 fetch，读取环境变量后调用 Cloudflare API 上传 `worker.js`（附带绑定与 plain text 变量）。
+
+需要以下环境变量（`CLOUDFLARE_ACCOUNT_ID` 为必填，三个 KV id 缺一不可，否则脚本直接报错退出）：
 
 | 环境变量 | 必需 | 说明 |
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API 令牌 |
-| `CLOUDFLARE_ACCOUNT_ID` | 有默认值 | 账户 ID，脚本内置默认值 |
+| `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
 | `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id |
 | `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | ✅ | `TRAE_KV` 的 id |
 | `CLOUDFLARE_WB_KV_NAMESPACE_ID` | ✅ | `WB_KV` 的 id |
 
-缺任一个必需变量，脚本会直接报错退出；三个 KV 绑定必须齐全，否则部署会清掉线上已有绑定。
+> `wb_deploy.mjs` 部署时仍声明 `KV` / `TRAE_KV` / `WB_KV` 三个 KV 绑定（历史遗留），所以需要三个命名空间 id；代码运行时实际只读 `env.KV`。
 
 ```bash
 export CLOUDFLARE_API_TOKEN='<你的令牌>'
@@ -72,30 +97,7 @@ wrangler secret put MASTER_KEY
 wrangler secret put GH_PAT
 ```
 
-> 三个 KV 建好后的 id 分别填进 `CLOUDFLARE_KV_NAMESPACE_ID`、`CLOUDFLARE_TRAE_KV_NAMESPACE_ID`、`CLOUDFLARE_WB_KV_NAMESPACE_ID`。虽然代码实际统一走 `env.KV`，但三个绑定都要声明，否则部署会被清掉。
-
----
-
-## 方式二：`wrangler deploy --no-bundle`
-
-`wrangler.toml` 已声明好三个 KV 绑定与 `[vars]`，改好自己的名字与 KV id 后部署：
-
-```bash
-npm i -g wrangler
-wrangler login
-wrangler kv namespace create KV       # 记下 id，填进 wrangler.toml
-wrangler kv namespace create TRAE_KV
-wrangler kv namespace create WB_KV
-# 改 wrangler.toml 的 name 与三个 KV id
-wrangler secret put ADMIN_TOKEN
-wrangler secret put MASTER_KEY
-wrangler secret put GH_PAT
-wrangler deploy --no-bundle
-```
-
-> **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
->
-> 用 `wrangler.toml` 部署时，**线上有的绑定必须全部声明**（KV、plain text 变量），否则部署后会被清掉；Secrets 不用声明，不会被删。
+> 三个 KV 建好后的 id 分别填进 `CLOUDFLARE_KV_NAMESPACE_ID`、`CLOUDFLARE_TRAE_KV_NAMESPACE_ID`、`CLOUDFLARE_WB_KV_NAMESPACE_ID`。虽然代码运行时只读 `env.KV`，但 `wb_deploy.mjs` 部署时仍声明这三个绑定，缺一即报错退出。
 
 ---
 
@@ -196,7 +198,7 @@ wrangler deploy --no-bundle
 node wb_deploy.mjs   # 记得先设好环境变量
 ```
 
-> `worker.js` 是打包产物，没有 `baseline/` 或补丁脚本，「重新生成 worker.js」就是直接替换这个文件后重新部署。
+> `worker.js` 是打包产物，「升级」就是直接替换这个文件后重新部署，不需要任何构建或补丁步骤。
 
 ---
 
@@ -221,4 +223,3 @@ node wb_deploy.mjs   # 记得先设好环境变量
 - 账号令牌在 Worker 内存里必然有一刻是明文——用不用取决于你信不信自己这套部署
 - 非官方工具，平台接口随时可能变；签到行为可能违反服务条款，**账号风险自负**
 - 多账号、批量跑更容易触发风控，建议只给自己的账号用
-- 部署令牌写在 `CLOUDFLARE_TOKEN.md`（已加入 `.gitignore`），不要提交到 git、不要贴进聊天/issue/截图
