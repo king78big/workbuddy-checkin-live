@@ -4,6 +4,9 @@
 
 全部代码在 `worker.js` 一个文件里，是打包产物，没有构建步骤、没有运行时依赖。
 
+> **🔎 在线演示：https://king78big.github.io/workbuddy-checkin-live/**
+> 不用部署、不用登录，打开就能点。纯前端模拟（数据存在你自己浏览器里），不连任何服务器、不含任何真实账号信息，用来先看看控制台长什么样。
+
 > **一键部署（推荐）：**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
@@ -243,4 +246,5 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 ## 附：仓库
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
+- **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
 - Release v2.0.0：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0
