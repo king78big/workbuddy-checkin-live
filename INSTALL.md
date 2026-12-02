@@ -1,229 +1,178 @@
-# 安装文档
+# 瀹夎鏂囨。
 
-> **如果不会安装**：下载一个 WorkBuddy，用 DeepSeek 最新模型，把本仓库链接丢给它，让它按本文档帮你装。
+浠庨浂鎶婅繖濂楃鍒拌窇鍒拌嚜宸辩殑 Cloudflare 璐﹀彿涓娿€?
+瑁呭畬涔嬪悗锛?*Trae 鍜?WorkBuddy 涓や釜骞冲彴**鑷姩绛惧埌銆佺鍒板畬缁欎綘鍙戞秷鎭€侀〉闈笂鑳界湅鍒版瘡涓处鍙峰墿澶氬皯绉垎銆佷粈涔堟椂鍊欏埌鏈熴€?
+> **浣跨敤鍓嶅厛璇?[README 椤堕儴鐨勫厤璐ｅ崗璁甝(README.md#鍏嶈矗鍗忚)銆?*
 >
-> 使用前请先读 [README 顶部的免责协议](README.md#免责协议)。
-
-从零把这套签到跑到自己的 Cloudflare 账号上。
-
-装完之后：三个平台自动签到、签到完给你发消息、页面上能看到每个账号剩多少积分、什么时候到期。
-
+> 濡傛灉涓嶄細瀹夎锛氫笅杞戒竴涓?WorkBuddy锛岀敤 DeepSeek 鏈€鏂版ā鍨嬶紝鎶婃湰浠撳簱閾炬帴涓㈢粰瀹冿紝璁╁畠鎸夋湰鏂囨。甯綘瑁呫€?
 ---
 
-## 最快的方式：双击一下（推荐）
+## 鍓嶇疆鍑嗗
 
-压缩包里有个 `deploy.cmd`，双击它，会问你两件事：
+- 涓€涓?Cloudflare 璐﹀彿锛堝厤璐圭増澶熺敤锛學orkers 鍏嶈垂棰濆害姣忓ぉ 10 涓囨璇锋眰锛?- 浣犳兂鎵樼鐨勯偅鍑犱釜骞冲彴鐨勭櫥褰曟柟寮忥紙Trae 鐢ㄦ姈闊炽€乄orkBuddy 鐢ㄥ井淇★級
+- 涓€涓瘑鐮佺鐞嗗櫒锛歚MASTER_KEY` 涓?`ADMIN_TOKEN` 涓簡閮藉彧鑳介噸缃紝娌℃湁鎵惧洖閫斿緞
+- 鏂瑰紡涓€闇€瑕?Node.js锛涙柟寮忎簩闇€瑕佽兘瑁?`wrangler`
 
-1. **Cloudflare API Token** —— 去 [这里](https://dash.cloudflare.com/profile/api-tokens) → Create Token → 模板选 **Edit Cloudflare Workers** → 直接继续创建 → 复制
-2. **页面登录密码** —— 你自己定，16 位以上
+> 閮ㄧ讲浠ょ墝锛堝鏋滃凡鏈夛級鍐欏湪 `CLOUDFLARE_TOKEN.md`锛堝凡鍔犲叆 `.gitignore`锛夛紝涓嶈鎻愪氦鍒?git銆佷笉瑕佽创杩涜亰澶?issue/鎴浘銆?
+---
 
-然后它全自动做完这些：
+## 鏂瑰紡涓€锛歚wb_deploy.mjs`锛堜竴閿紝鎺ㄨ崘锛?
+鑴氭湰鏄函 fetch锛屼笉闇€瑕?wrangler锛岃鍙栫幆澧冨彉閲忓悗璋冪敤 Cloudflare API 涓婁紶 `worker.js`锛堥檮甯︾粦瀹氫笌 plain text 鍙橀噺锛夈€?
+闇€瑕佷互涓嬬幆澧冨彉閲忥細
 
+| 鐜鍙橀噺 | 蹇呴渶 | 璇存槑 |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | 鉁?| Cloudflare API 浠ょ墝 |
+| `CLOUDFLARE_ACCOUNT_ID` | 鏈夐粯璁ゅ€?| 璐︽埛 ID锛岃剼鏈唴缃粯璁ゅ€?|
+| `CLOUDFLARE_KV_NAMESPACE_ID` | 鉁?| KV 鍛藉悕绌洪棿 `KV` 鐨?id |
+| `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | 鉁?| `TRAE_KV` 鐨?id |
+| `CLOUDFLARE_WB_KV_NAMESPACE_ID` | 鉁?| `WB_KV` 鐨?id |
+
+缂轰换涓€涓繀闇€鍙橀噺锛岃剼鏈細鐩存帴鎶ラ敊閫€鍑猴紱涓変釜 KV 缁戝畾蹇呴』榻愬叏锛屽惁鍒欓儴缃蹭細娓呮帀绾夸笂宸叉湁缁戝畾銆?
+```bash
+export CLOUDFLARE_API_TOKEN='<浣犵殑浠ょ墝>'
+export CLOUDFLARE_ACCOUNT_ID='<浣犵殑璐︽埛 id>'
+export CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
+export CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
+export CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
+node wb_deploy.mjs
 ```
-建 KV 命名空间 → 上传 worker.js（附带 KV 绑定 + 两个 Secret）→ 打开 workers.dev 访问 → 配好每天早上 8:10 的定时
+
+Windows PowerShell 绛変环鍐欐硶锛?
+```powershell
+$env:CLOUDFLARE_API_TOKEN='<浣犵殑浠ょ墝>'
+$env:CLOUDFLARE_ACCOUNT_ID='<浣犵殑璐︽埛 id>'
+$env:CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
+$env:CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
+$env:CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
+node wb_deploy.mjs
 ```
 
-跑完屏幕上会打印**地址、登录密码、MASTER_KEY**。打开地址登录，逐个添加账号就完事。
+> `wb_deploy.mjs` 褰撳墠涓嶆鏌?PUT 鍝嶅簲鐘舵€侊紝鎴愬姛涓庡惁闇€鑷繁鐪嬪搷搴斾綋閲岀殑 `success` 瀛楁锛屾垨闅忓悗璁块棶椤甸潰纭銆?
+鑴氭湰鍙笂浼犺剼鏈湰韬紙涓嶈礋璐ｅ缓 KV 鍛藉悕绌洪棿銆佷笉璐熻矗閰?Secret锛夛紝鎵€浠?KV 鍛藉悕绌洪棿瑕佸厛鐢?wrangler 寤哄ソ锛孲ecret锛坄ADMIN_TOKEN`銆乣MASTER_KEY`銆乣GH_PAT`锛夎鍦ㄦ帶鍒跺彴鎴?wrangler 閰嶅ソ锛?
+```bash
+npm i -g wrangler
+wrangler login
+wrangler kv namespace create KV
+wrangler kv namespace create TRAE_KV
+wrangler kv namespace create WB_KV
+wrangler secret put ADMIN_TOKEN
+wrangler secret put MASTER_KEY
+wrangler secret put GH_PAT
+```
 
-> `MASTER_KEY` 务必立刻存进密码管理器。它是加密账号令牌的钥匙，丢了只能全部重新扫码。
->
-> 脚本是 `.cmd` + `.ps1`，只用 Windows 自带的 PowerShell 和 .NET，**不需要装 node、不需要装 wrangler**。
-
+> 涓変釜 KV 寤哄ソ鍚庣殑 id 鍒嗗埆濉繘 `CLOUDFLARE_KV_NAMESPACE_ID`銆乣CLOUDFLARE_TRAE_KV_NAMESPACE_ID`銆乣CLOUDFLARE_WB_KV_NAMESPACE_ID`銆傝櫧鐒朵唬鐮佸疄闄呯粺涓€璧?`env.KV`锛屼絾涓変釜缁戝畾閮借澹版槑锛屽惁鍒欓儴缃蹭細琚竻鎺夈€?
 ---
 
-## 手动方式
+## 鏂瑰紡浜岋細`wrangler deploy --no-bundle`
 
-不想跑脚本、或者想装到别的平台，看下面的步骤。全程网页操作，约 5 分钟。
+`wrangler.toml` 宸插０鏄庡ソ涓変釜 KV 缁戝畾涓?`[vars]`锛屾敼濂借嚜宸辩殑鍚嶅瓧涓?KV id 鍚庨儴缃诧細
 
+```bash
+npm i -g wrangler
+wrangler login
+wrangler kv namespace create KV       # 璁颁笅 id锛屽～杩?wrangler.toml
+wrangler kv namespace create TRAE_KV
+wrangler kv namespace create WB_KV
+# 鏀?wrangler.toml 鐨?name 涓庝笁涓?KV id
+wrangler secret put ADMIN_TOKEN
+wrangler secret put MASTER_KEY
+wrangler secret put GH_PAT
+wrangler deploy --no-bundle
+```
+
+> **`--no-bundle` 蹇呴』鍔?*锛歚worker.js` 宸茬粡鏄墦鍖呬骇鐗╋紝鍐嶈 esbuild 澶勭悊涓€閬嶅彧浼氬紩鍏ラ闄┿€?>
+> 鐢?`wrangler.toml` 閮ㄧ讲鏃讹紝**绾夸笂鏈夌殑缁戝畾蹇呴』鍏ㄩ儴澹版槑**锛圞V銆乸lain text 鍙橀噺锛夛紝鍚﹀垯閮ㄧ讲鍚庝細琚竻鎺夛紱Secrets 涓嶇敤澹版槑锛屼笉浼氳鍒犮€?
 ---
 
-## 零、开始前准备
+## 鐢熸垚瀵嗛挜
 
-- 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
-- 三个平台里你想托管的那几个的登录方式（抖音 / 微信 / 浏览器）
-- 一个密码管理器——`MASTER_KEY` 丢了只能全部重新扫码，没有找回途径
-
----
-
-## 一、部署 Worker
-
-### 方式 A：网页控制台（推荐）
-
-**① 建 Worker**
-
-[Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Create Worker**，起个名字（如 `signin-all`）→ Deploy。
-
-**② 建 KV 命名空间**
-
-左侧 **Storage & Databases** → **KV** → **Create a namespace**，名字随便（如 `signin-kv`）。
-
-> 只需要一个。三个平台的数据靠 key 前缀隔离（`trae:` / `wb:` / `qoder:`），不用建三个。
-
-**③ 贴代码**
-
-回到 Worker → **Edit code** → 把 `worker.js` **全文**粘进去 → **Deploy**。
-
-（`worker.js` 约 220 KB，是打包产物。**不要**再让构建工具处理一遍。）
-
-**④ 加绑定和密钥**
-
-Worker → **Settings** → **Variables and Secrets**：
-
-| 类型 | 名称 | 值 | 必需 |
-| --- | --- | --- | --- |
-| KV Namespace | `KV` | 选第 ② 步建的那个 | ✅ |
-| Secret | `MASTER_KEY` | 44 字符 base64，见下 | ✅ |
-| Secret | `ADMIN_TOKEN` | 你自己定的登录密码，建议 16 位以上 | ✅ |
-
-生成 `MASTER_KEY`：浏览器按 **F12** → **Console** → 粘贴执行
+鐢熸垚 `MASTER_KEY`锛堟祻瑙堝櫒鎸?F12 鈫?Console 鈫?绮樿创鎵ц锛夛細
 
 ```js
 btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 ```
 
-输出一定是 **44 个字符、以 `=` 结尾**。把它存进密码管理器。
-
-> `MASTER_KEY` 用来加密所有账号令牌。**它一旦丢失或被改，KV 里的令牌全部解不开**，只能删掉账号重新扫码。
-
-**⑤ 加定时任务**
-
-Worker → **Settings** → **Triggers** → **Cron Triggers** → **Add**，填：
-
-```
-10 0 * * *
-```
-
-这是 UTC 时间，等于北京时间 **08:10**。想一天跑多次就再加，但**每跑一次发一条通知**：
-
-| Cron | 北京时间 |
-| --- | --- |
-| `10 0 * * *` | 08:10 |
-| `17 4 * * *` | 12:17 |
-| `37 15 * * *` | 23:37 |
-
-### 方式 B：命令行（wrangler）
-
-```bash
-npm i -g wrangler
-wrangler login
-wrangler kv namespace create KV      # 记下返回的 id，填进 wrangler.toml
-# 改 wrangler.toml 的 name 和 KV id
-wrangler secret put MASTER_KEY
-wrangler secret put ADMIN_TOKEN
-wrangler deploy --no-bundle
-```
-
-`--no-bundle` 必须加：`worker.js` 已经是打包结果，再让 esbuild 处理一遍只会引入风险。
-
-> 用 `wrangler.toml` 部署时，**线上有的 binding 必须全部声明**（KV、plain text 变量），否则部署后会被清掉。Secrets 不用声明，不会被删。
-
+杈撳嚭涓€瀹氭槸 **44 涓瓧绗︺€佷互 `=` 缁撳熬**銆傛妸瀹冨瓨杩涘瘑鐮佺鐞嗗櫒銆?
+- `MASTER_KEY`锛氬姞瀵嗘墍鏈夎处鍙蜂护鐗岀殑閽ュ寵锛?*涓㈠け = 鍏ㄩ儴閲嶆柊鎵爜锛屾硠闇?= 鍒汉瑙ｅ緱寮€浣犵殑浠ょ墝**銆?- `ADMIN_TOKEN`锛氭帶鍒跺彴鐧诲綍瀵嗙爜 + 绠＄悊鎺ュ彛閴存潈锛岃嚜琛岃缃紝寤鸿 16 浣嶄互涓婏紝鍒拰鍒殑鏈嶅姟鍏辩敤銆?
 ---
 
-## 二、登录并添加账号
+## 鐧诲綍骞舵坊鍔犺处鍙?
+鎵撳紑浣犵殑 Worker 鍩熷悕锛坄https://<鍚嶅瓧>.<瀛愬煙>.workers.dev`锛夛紝杈撳叆 `ADMIN_TOKEN` 鐧诲綍銆?
+### Trae锛堟姈闊虫壂鐮侊級
 
-打开你的 Worker 域名（`https://<名字>.<子域>.workers.dev`），输入 `ADMIN_TOKEN` 登录。
+鐐广€屾坊鍔犺处鍙枫€嶁啋 鎶栭煶鎵爜纭 鈫?娴忚鍣ㄤ細璺冲埌涓€涓墦涓嶅紑鐨?`127.0.0.1` 椤甸潰锛堟甯革級鈫?澶嶅埗鍦板潃鏍?*鏁存閾炬帴** 鈫?鍥炴帶鍒跺彴绮樺埌鍙充晶杈撳叆妗嗭紙绮樿创鍗崇敓鏁堬級銆?
+> 绮樼殑鏄壂鐮佷箣鍚庨偅涓?`127.0.0.1:xxxx/...` 鐨勫湴鍧€锛屼笉鏄墠闈㈡巿鏉冮〉鐨勫湴鍧€銆?
+### WorkBuddy锛堝井淇℃壂鐮侊級
 
-### Trae（抖音扫码）
-
-点「添加账号」→ 抖音扫码确认 → 浏览器会跳到一个**打不开的** `127.0.0.1` 页面，这是正常的 → 复制地址栏**整段链接** → 回控制台粘到右侧输入框。
-
-> 粘的是扫码之后那个 `127.0.0.1:17388/...` 的地址，不是前面授权页的地址。
-
-### WorkBuddy（微信扫码）
-
-点「添加账号」→ 新窗口打开官方登录页 → 微信扫码确认 → 账号自动出现，窗口自动关闭。二维码约 5–6 分钟有效。
-
-> 官方登录页禁止被内嵌，所以开的是新窗口。
-
-### Qoder（国内版设备授权）
-
-点「添加账号（国内版）」→ 新窗口登录并确认授权 → Worker 轮询到结果后自动入库。
-
+鐐广€屾坊鍔犺处鍙枫€嶁啋 鏂扮獥鍙ｆ墦寮€瀹樻柟鐧诲綍椤?鈫?寰俊鎵爜纭 鈫?璐﹀彿鑷姩鍑虹幇锛岀獥鍙ｈ嚜鍔ㄥ叧闂€備簩缁寸爜绾?5鈥? 鍒嗛挓鏈夋晥銆?
+> 瀹樻柟鐧诲綍椤电姝㈣鍐呭祵锛屾墍浠ュ紑鐨勬槸鏂扮獥鍙ｃ€?
 ---
 
-## 三、配置通知（可选但强烈建议）
-
-控制台右上角「通知」按钮，两种通道可同时开：
-
+## 閰嶇疆閫氱煡锛堝彲閫変絾寮虹儓寤鸿锛?
+鎺у埗鍙板彸涓婅銆岄€氱煡銆嶆寜閽紝涓ょ閫氶亾鍙悓鏃跺紑锛?
 **Telegram**
-1. 找 [@BotFather](https://t.me/BotFather) 发 `/newbot`，拿到 Bot Token
-2. 给你的 bot 发一条消息，然后访问 `https://api.telegram.org/bot<TOKEN>/getUpdates`，取 `chat.id`
+1. 鎵?[@BotFather](https://t.me/BotFather) 鍙?`/newbot`锛屾嬁鍒?Bot Token
+2. 缁欎綘鐨?bot 鍙戜竴鏉℃秷鎭紝鐒跺悗璁块棶 `https://api.telegram.org/bot<TOKEN>/getUpdates`锛屽彇 `chat.id`
 
-**QQ 机器人**
-需要 AppID、Secret、openid（C2C 私聊）。
-
-填完点「测试」，收到就说明通了。
-
-> **QQ 官方机器人有主动消息配额**，配额用完那条推不出去。看重「每天必达」就让 Telegram 当主通道。
-
-配置用 `MASTER_KEY` 加密后存在 KV，不落明文。
-
+**QQ 鏈哄櫒浜?*
+闇€瑕?AppID銆丼ecret銆乷penid锛圕2C 绉佽亰锛夈€?
+濉畬鐐广€屾祴璇曘€嶏紝鏀跺埌灏辫鏄庨€氫簡銆傞厤缃敤 `MASTER_KEY` 鍔犲瘑鍚庡瓨鍦?KV 鐨?`notify:config`锛屼笉钀芥槑鏂囥€?
+> QQ 瀹樻柟鏈哄櫒浜烘湁涓诲姩娑堟伅閰嶉锛岄厤棰濈敤瀹岄偅鏉℃帹涓嶅嚭鍘汇€傜湅閲嶃€屾瘡澶╁繀杈俱€嶅氨璁?Telegram 褰撲富閫氶亾銆?
 ---
 
-## 四、验证装好了
-
-把 `<域名>` 和 `<密码>` 换掉：
-
+## 楠岃瘉瑁呭ソ浜?
+鎶?`<鍩熷悕>` 鍜?`<瀵嗙爜>` 鎹㈡帀锛?
 ```bash
-# 1. 服务活着吗
-curl -H "X-Admin-Token: <密码>" https://<域名>/api/ping
+# 1. 鏈嶅姟娲荤潃鍚?curl -H "X-Admin-Token: <瀵嗙爜>" https://<鍩熷悕>/api/ping
 
-# 2. 余额能不能拿到（第一次会慢 1-3 秒，要真去三个平台查）
-curl -H "X-Admin-Token: <密码>" "https://<域名>/api/balance?force=1"
+# 2. 浣欓鑳戒笉鑳芥嬁鍒帮紙绗竴娆′細鎱?1-3 绉掞紝瑕佺湡鍘讳袱涓钩鍙版煡锛?curl -H "X-Admin-Token: <瀵嗙爜>" "https://<鍩熷悕>/api/balance?force=1"
 
-# 3. 手动跑一次签到并写快照
-curl -X POST -H "X-Admin-Token: <密码>" https://<域名>/api/snapshot
+# 3. 鎵嬪姩璺戜竴娆＄鍒板苟鍐欏揩鐓?curl -X POST -H "X-Admin-Token: <瀵嗙爜>" https://<鍩熷悕>/api/snapshot
 
-# 4. 看历史
-curl -H "X-Admin-Token: <密码>" "https://<域名>/api/history?days=7"
+# 4. 鐪嬪巻鍙?curl -H "X-Admin-Token: <瀵嗙爜>" "https://<鍩熷悕>/api/history?days=7"
 ```
 
-第 2 步返回里每个平台的 `total` 应该和页面顶部的合计一致。第 4 步的 `notify` 里能看到上次通知的时间和 `ok`。
-
-**最后一步验证定时真的会发**：等一次 Cron 到点，看手机有没有响，或者查 `/api/history` 里 `notify.ts` 的时间戳变没变。
-
+绗?2 姝ヨ繑鍥為噷姣忎釜骞冲彴鐨?`total` 搴旇鍜岄〉闈㈤《閮ㄧ殑鍚堣涓€鑷淬€傜 4 姝ョ殑 `notify` 閲岃兘鐪嬪埌涓婃閫氱煡鐨勬椂闂村拰 `ok`銆?
+**鏈€鍚庝竴姝ラ獙璇佸畾鏃剁湡鐨勪細鍙?*锛氱瓑涓€娆?Cron 鍒扮偣锛岀湅鎵嬫満鏈夋病鏈夊搷锛屾垨鏌?`/api/history` 閲?`notify.ts` 鐨勬椂闂存埑鍙樻病鍙樸€?
 ---
 
-## 五、装错了怎么查
+## 鍗囩骇涓庡洖婊?
+### 鍥炴粴
 
-| 现象 | 原因 | 处理 |
-| --- | --- | --- |
-| 打开页面提示「未绑定 KV」 | 没加 `KV` binding，或变量名拼错 | Settings → Variables and Secrets 检查，变量名必须正好是 `KV` |
-| 账号全部「令牌失效」 | `MASTER_KEY` 被改过 | 删掉账号重新扫码；确认 `MASTER_KEY` 没被换 |
-| 定时跑完没收到通知 | 通知没配 / QQ 配额用完 / 平台接口挂了 | 页面上看「通知 HH:MM 失败」，有就是发出去了被拒收 |
-| 余额显示 `—` | 该平台接口这次失败了 | 点右上角时间强制刷新；还不行看 `/<平台>/api/probe` 的原始返回 |
-| 页面能开但签到全失败 | 平台改了接口 | 用 `/trae/api/probe`、`/wb/api/probe` 看上游返回什么 |
-| 部署后报 `SyntaxError` | 粘的代码被截断，或被构建工具二次处理 | 重新完整粘贴，别用 `wrangler deploy` 不带 `--no-bundle` |
-
----
-
-## 六、升级与回滚
-
-### 回滚到打补丁前
-
+Worker 鏀寔鐗堟湰鍥炴粴锛屼笉闇€瑕佸彟瀛樻棫鏂囦欢锛?
 ```bash
-cp baseline/worker.baseline.js worker.js
+wrangler versions list     # 鎵惧埌瑕佸洖閫€鐨勭増鏈?ID
+wrangler rollback <version-id>
+```
+
+涔熷彲鍦?Cloudflare 鎺у埗鍙?Worker 鈫?Deployments 鈫?閫夊巻鍙茬増鏈?鈫?Rollback銆?
+### 鍗囩骇
+
+鏀瑰畬 `worker.js` 鍚庨噸鏂伴儴缃插嵆鍙紙涓ょ鏂瑰紡浠婚€夛級锛?
+```bash
 wrangler deploy --no-bundle
-```
+# 鎴?node wb_deploy.mjs   # 璁板緱鍏堣濂界幆澧冨彉閲?```
 
-网页版：把 `baseline/worker.baseline.js` 的内容粘进 Edit code 覆盖，Deploy。
+> `worker.js` 鏄墦鍖呬骇鐗╋紝娌℃湁 `baseline/` 鎴栬ˉ涓佽剼鏈紝銆岄噸鏂扮敓鎴?worker.js銆嶅氨鏄洿鎺ユ浛鎹㈣繖涓枃浠跺悗閲嶆柊閮ㄧ讲銆?
+---
 
-### 重新生成 worker.js
-
-补丁打在打包产物上，不是源码：
-
-```bash
-python tools/patch.py baseline/worker.baseline.js worker.js
-```
-
-脚本逐处校验锚点唯一性，失配就 `ANCHOR FAIL` 退出，不会产出半成品。
+## 瑁呴敊浜嗘€庝箞鏌?
+| 鐜拌薄 | 鍘熷洜 | 澶勭悊 |
+| --- | --- | --- |
+| 鎵撳紑椤甸潰鎻愮ず銆屾湭缁戝畾 KV銆?| 娌″姞 `KV` binding锛屾垨鍙橀噺鍚嶆嫾閿?| Settings 鈫?Variables and Secrets 妫€鏌ワ紝鍙橀噺鍚嶅繀椤绘濂芥槸 `KV` |
+| 璐﹀彿鍏ㄩ儴銆屼护鐗屽け鏁堛€?| `MASTER_KEY` 琚敼杩?| 鍒犳帀璐﹀彿閲嶆柊鎵爜锛涚‘璁?`MASTER_KEY` 娌¤鎹?|
+| 瀹氭椂璺戝畬娌℃敹鍒伴€氱煡 | 閫氱煡娌￠厤 / QQ 閰嶉鐢ㄥ畬 / 骞冲彴鎺ュ彛鎸備簡 | 椤甸潰涓婄湅銆岄€氱煡 HH:MM 澶辫触銆嶏紝鏈夊氨鏄彂鍑哄幓浜嗚鎷掓敹 |
+| 浣欓鏄剧ず `鈥擿 | 璇ュ钩鍙版帴鍙ｈ繖娆″け璐ヤ簡 | 鐐瑰彸涓婅鏃堕棿寮哄埗鍒锋柊锛涜繕涓嶈鐪?`/<骞冲彴>/api/probe` 鐨勫師濮嬭繑鍥?|
+| 椤甸潰鑳藉紑浣嗙鍒板叏澶辫触 | 骞冲彴鏀逛簡鎺ュ彛 | 鐢?`/trae/api/probe`銆乣/wb/api/probe` 鐪嬩笂娓歌繑鍥炰粈涔?|
+| 閮ㄧ讲鍚庢姤 `SyntaxError` | 绮樼殑浠ｇ爜琚埅鏂紝鎴栬鏋勫缓宸ュ叿浜屾澶勭悊 | 閲嶆柊瀹屾暣绮樿创锛涘埆鐢?`wrangler deploy` 涓嶅甫 `--no-bundle` |
+| `wb_deploy.mjs` 鐩存帴閫€鍑?| 缂哄繀闇€鐜鍙橀噺 | 瀵圭収涓婇潰鐨勭幆澧冨彉閲忚〃琛ラ綈锛屽挨鍏舵槸涓変釜 `*_NAMESPACE_ID` |
 
 ---
 
-## 七、安全提醒
+## 瀹夊叏鎻愰啋
 
-- `ADMIN_TOKEN` 是唯一入口密码，**别用弱密码**，别和别的服务共用
-- `MASTER_KEY` 丢失 = 全部重新扫码，但**泄露** = 别人解得出你的账号令牌，同样严重
-- 账号令牌在 Worker 内存里必然有一刻是明文——用不用取决于你信不信自己这套部署
-- 非官方工具，平台接口随时可能变；签到行为可能违反服务条款，**账号风险自负**
-- 多账号、批量跑更容易触发风控，建议只给自己的账号用
+- `ADMIN_TOKEN` 鏄敮涓€鍏ュ彛瀵嗙爜锛?*鍒敤寮卞瘑鐮?*锛屽埆鍜屽埆鐨勬湇鍔″叡鐢?- `MASTER_KEY` 涓㈠け = 鍏ㄩ儴閲嶆柊鎵爜锛涙硠闇?= 鍒汉瑙ｅ緱鍑轰綘鐨勮处鍙蜂护鐗岋紝鍚屾牱涓ラ噸
+- 璐﹀彿浠ょ墝鍦?Worker 鍐呭瓨閲屽繀鐒舵湁涓€鍒绘槸鏄庢枃鈥斺€旂敤涓嶇敤鍙栧喅浜庝綘淇′笉淇¤嚜宸辫繖濂楅儴缃?- 闈炲畼鏂瑰伐鍏凤紝骞冲彴鎺ュ彛闅忔椂鍙兘鍙橈紱绛惧埌琛屼负鍙兘杩濆弽鏈嶅姟鏉℃锛?*璐﹀彿椋庨櫓鑷礋**
+- 澶氳处鍙枫€佹壒閲忚窇鏇村鏄撹Е鍙戦鎺э紝寤鸿鍙粰鑷繁鐨勮处鍙风敤
+- 閮ㄧ讲浠ょ墝鍐欏湪 `CLOUDFLARE_TOKEN.md`锛堝凡鍔犲叆 `.gitignore`锛夛紝涓嶈鎻愪氦鍒?git銆佷笉瑕佽创杩涜亰澶?issue/鎴浘
