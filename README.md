@@ -4,9 +4,15 @@
 
 全部代码在 `worker.js` 一个文件里，是打包产物，没有构建步骤、没有运行时依赖。
 
+> **一键部署（推荐）：**
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
+
+点上面的按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）和 `MASTER_KEY`（加密密钥，下方有生成方法）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
+
 > **使用前必读：本页底部的「免责协议」。** 这是非官方工具，接口均为逆向所得，账号风险自负。
 >
-> **第一次部署？看 [INSTALL.md](INSTALL.md)**，从建 Worker 到验证通知，全程约 5 分钟。
+> 想手动部署、或控制每个细节？看 [INSTALL.md](INSTALL.md)。
 >
 > 本项目基于 [ggzhzc/workbuddy-trae-checkin](https://github.com/ggzhzc/workbuddy-trae-checkin) 的部署产物做增强，不是原作的发布版。原作未声明开源许可，相关权利归原作者；如原作者提出异议，本项目将立即下架。
 
