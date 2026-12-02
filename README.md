@@ -244,9 +244,7 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 
 ---
 
-## 附：仓库与域名
+## 附：仓库
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - Release v2.0.0：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0
-- 生产域名：https://work.king1337.xyz/ 、 https://workbuddy-checkin.king78big.workers.dev/
-- 部署令牌：写在 `CLOUDFLARE_TOKEN.md`（已加入 `.gitignore`），不要提交到 git、不要贴进聊天/issue/截图。
