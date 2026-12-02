@@ -30,10 +30,13 @@ const kvBindings = {
   WB_KV: process.env.CLOUDFLARE_WB_KV_NAMESPACE_ID,
 };
 
+// KV 绑定必须齐全，否则部署会清掉线上已有绑定
 for (const [name, nsid] of Object.entries(kvBindings)) {
-  if (nsid) {
-    bindings.push({ name, type: "kv_namespace", namespace_id: nsid });
+  if (!nsid) {
+    console.error(`缺少环境变量 CLOUDFLARE_${name}_NAMESPACE_ID，部署会清掉线上 ${name} 绑定，已中止`);
+    process.exit(1);
   }
+  bindings.push({ name, type: "kv_namespace", namespace_id: nsid });
 }
 
 const meta = {

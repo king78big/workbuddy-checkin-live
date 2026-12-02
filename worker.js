@@ -671,11 +671,11 @@ var Trae = (() => {
         cooldownUntil: Number(a.cooldownUntil || 0) > now ? a.cooldownUntil : 0,
         hasKeys: !!(a.privateKeyPem && a.publicKeyPem),
         hasDevice: !!String(a.deviceId || "").trim(),
-        // 服务端当场判定，避免前端拿历史状态跨天残留
+        // 鏈嶅姟绔綋鍦哄垽瀹氾紝閬垮厤鍓嶇鎷垮巻鍙茬姸鎬佽法澶╂畫鐣?
         today,
         signedToday: a.lastOkDate === today,
         ranToday: a.lastRun ? bjDay(a.lastRun) === today : false
-        // 令牌与私钥永不下发
+        // 浠ょ墝涓庣閽ユ案涓嶄笅鍙?
       });
     }
     return json2({ count: out.length, today, accounts: out });
@@ -1262,7 +1262,7 @@ ${lines.join("\n")}
         return json2({ error: e.message || String(e) }, 500);
       }
     },
-    /** Cloudflare Cron Trigger 到点自动跑 */
+    /** Cloudflare Cron Trigger 鍒扮偣鑷姩璺?*/
     async scheduled(event, env, ctx) {
       ctx.waitUntil(
         (async () => {
@@ -1284,9 +1284,9 @@ ${lines.join("\n")}
 })();
 var WorkBuddy = (() => {
   /**
-   * 国内版与国际版共用同一套 /v2 接口（含签到），差别只有 base URL 与 X-Domain。
-   * 依据：国际版客户端 app.asar 中 getEndpoint() 决定 base，签到路径写死为
-   * `/v2/billing/meter/daily-checkin` 与 `/v2/billing/meter/checkin-activity-status`。
+   * 鍥藉唴鐗堜笌鍥介檯鐗堝叡鐢ㄥ悓涓€濂?/v2 鎺ュ彛锛堝惈绛惧埌锛夛紝宸埆鍙湁 base URL 涓?X-Domain銆?
+   * 渚濇嵁锛氬浗闄呯増瀹㈡埛绔?app.asar 涓?getEndpoint() 鍐冲畾 base锛岀鍒拌矾寰勫啓姝讳负
+   * `/v2/billing/meter/daily-checkin` 涓?`/v2/billing/meter/checkin-activity-status`銆?
    */
   const REGIONS = {
     cn: {
@@ -1589,7 +1589,7 @@ var WorkBuddy = (() => {
     if (json3?.code === 0) {
       return { state: "checked", credit: json3.data?.credit ?? 100, raw: json3.data };
     }
-    // 10001 是历史已知的"今日已签"，1001 为国际版客户端里 mapCheckinStatus 的 AlreadyClaimed
+    // 10001 鏄巻鍙插凡鐭ョ殑"浠婃棩宸茬"锛?001 涓哄浗闄呯増瀹㈡埛绔噷 mapCheckinStatus 鐨?AlreadyClaimed
     if (json3?.code === 10001 || json3?.code === 1001) {
       return { state: "already", credit: 0 };
     }
@@ -1598,13 +1598,13 @@ var WorkBuddy = (() => {
   __name(doCheckin, "doCheckin");
   __name2(doCheckin, "doCheckin");
   /**
-   * 国际版「保号」= 官方每日活跃奖励：当天在客户端发起一次有效 AI 对话。
-   * 正确路径是 growth 热力墙 + console ACP session + 虚拟设备 ID 对，
-   * 而非 /v2/chat/completions（那条会被 11128 channel verification 拦截）。
-   * 移植自 dsh-connect-workbuddy 插件（v5.35.0）的 growth-acp 实现。
+   * 鍥介檯鐗堛€屼繚鍙枫€? 瀹樻柟姣忔棩娲昏穬濂栧姳锛氬綋澶╁湪瀹㈡埛绔彂璧蜂竴娆℃湁鏁?AI 瀵硅瘽銆?
+   * 姝ｇ‘璺緞鏄?growth 鐑姏澧?+ console ACP session + 铏氭嫙璁惧 ID 瀵癸紝
+   * 鑰岄潪 /v2/chat/completions锛堥偅鏉′細琚?11128 channel verification 鎷︽埅锛夈€?
+   * 绉绘鑷?dsh-connect-workbuddy 鎻掍欢锛坴5.35.0锛夌殑 growth-acp 瀹炵幇銆?
    */
   const DEVICE_ID_NAMESPACE = "dsh-connect-workbuddy/device/v1";
-  // 与插件 .workbuddy-device.json 使用同一盐，保证 Worker 与插件派生出同一对设备 ID
+  // 涓庢彃浠?.workbuddy-device.json 浣跨敤鍚屼竴鐩愶紝淇濊瘉 Worker 涓庢彃浠舵淳鐢熷嚭鍚屼竴瀵硅澶?ID
   const DEVICE_SALT = "376c33ede0370998181d8014a08a300f74caf06c0087586881382492c9e6d924";
   const WB_APP_VERSION = "5.8.3";
   async function sha256Hex(str) {
@@ -1844,8 +1844,8 @@ var WorkBuddy = (() => {
   async function growthActivate(at, region) {
     const rg = regionOf(region);
     const uid = uidFromToken(at);
-    if (!uid) return { state: "error", code: 0, msg: "无法从令牌解析 uid" };
-    const prompt = rg.activePrompt || "你好";
+    if (!uid) return { state: "error", code: 0, msg: "鏃犳硶浠庝护鐗岃В鏋?uid" };
+    const prompt = rg.activePrompt || "浣犲ソ";
     const model = rg.activeModel || "deepseek-v4.1-flash";
     const before = await fetchGrowthToday(at, uid, rg.key);
     if (before?.isActive === true) {
@@ -1864,109 +1864,10 @@ var WorkBuddy = (() => {
         return { state: "checked", credit: 0, score: now.score, reply: now.statusText || "", conversationId };
       }
     }
-    return { state: "error", code: 0, msg: "ACP 会话已发送但 heatmap 仍未点亮", conversationId };
+    return { state: "error", code: 0, msg: "ACP 浼氳瘽宸插彂閫佷絾 heatmap 浠嶆湭鐐逛寒", conversationId };
   }
   __name(growthActivate, "growthActivate");
   __name2(growthActivate, "growthActivate");
-  /**
-   * \u56FD\u9645\u7248\u6CA1\u6709\u7B7E\u5230\u6D3B\u52A8\uFF0C\u5B98\u65B9\u7684\u300C\u6BCF\u65E5\u6D3B\u8DC3\u5956\u52B1\u300D\u8981\u6C42\u5F53\u5929\u5728\u5BA2\u6237\u7AEF\u53D1\u8D77\u81F3\u5C11\u4E00\u6B21\u6709\u6548 AI \u5BF9\u8BDD\u3002
-   * \u8FD9\u91CC\u7528\u5DF2\u6709\u7684 accessToken \u76F4\u63A5\u5411 /v2/chat/completions \u53D1\u4E00\u53E5\u6700\u5C0F\u7684\u8BDD\uFF0C
-   * \u76EE\u7684\u53EA\u662F\u4EA7\u751F\u4E00\u6B21\u771F\u5B9E\u5BF9\u8BDD\uFF0C\u4E0D\u5173\u5FC3\u56DE\u7B54\u5185\u5BB9\uFF08\u53EA\u8BFB\u524D\u51E0\u767E\u5B57\u8282\u5C31\u65AD\u5F00\uFF09\u3002
-   */
-  async function chatPing(at, region = "cn", deviceId = "") {
-    const rg = regionOf(region);
-    const model = rg.activeModel || "\u9ED8\u8BA4\u6A21\u578B";
-    const prompt = rg.activePrompt || "\u4F60\u597D";
-    // 官方接口只支持流式：non-stream 会返回 11101
-    const body = JSON.stringify({
-      model,
-      messages: [{ role: "user", content: prompt }],
-      stream: true
-    });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 60e3);
-    let reader = null;
-    let reply = "";
-    try {
-      const res = await fetch(rg.api + "/v2/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${at}`,
-          "X-Domain": rg.domain,
-          // \u5B98\u65B9\u5BA2\u6237\u7AEF\u4F1A\u5E26\u4E0A\u8FD9\u4E09\u4E2A\u6E20\u9053\u5934\uFF0C\u7F3A\u4E86\u4F1A\u88AB 11128 channel validation \u62E6\u622A
-          "X-Custom-Channel-Id": "unknown",
-          "X-Device-Id-List": JSON.stringify({ qimei36: deviceId }),
-          "X-IDE-Type": "WorkBuddy",
-          "X-IDE-Name": "WorkBuddy",
-          "X-IDE-Version": "5.11.7",
-          "X-Product": "WorkBuddy"
-        },
-        body,
-        signal: ctrl.signal
-      });
-      if (res.status === 401 || res.status === 403) {
-        return { state: "error", code: res.status, msg: `\u5BF9\u8BDD\u9274\u6743\u5931\u8D25 HTTP ${res.status}` };
-      }
-      if (!res.ok || !res.body) {
-        const t = await res.text().catch(() => "");
-        return { state: "error", code: res.status, msg: `HTTP ${res.status} [v3]: ${t.slice(0, 900)}` };
-      }
-      // 读流：确认对话已经发出并开始回答就够，拿到第一段文字立刻断开（省时间也省积分）
-      reader = res.body.getReader();
-      const sdec = new TextDecoder();
-      let buf = "";
-      let seen = false;
-      const startedAt = Date.now();
-      while (Date.now() - startedAt < 45e3) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buf += sdec.decode(chunk.value, { stream: true });
-        let idx;
-        while ((idx = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, idx).trim();
-          buf = buf.slice(idx + 1);
-          if (!line || line.startsWith(":")) continue;
-          const payload = line.startsWith("data:") ? line.slice(5).trim() : line;
-          if (!payload || payload === "[DONE]") continue;
-          seen = true;
-          try {
-            const j = JSON.parse(payload);
-            if (typeof j.code === "number" && j.code !== 0) {
-              return { state: "error", code: j.code, msg: j.msg || j.message || `code=${j.code}` };
-            }
-            const piece =
-              j.choices?.[0]?.delta?.content ??
-              j.choices?.[0]?.message?.content ??
-              j.data?.delta?.content ??
-              j.data?.content ??
-              (typeof j.data === "string" ? j.data : "");
-            if (piece) reply += piece;
-          } catch {
-            if (!payload.startsWith("{")) reply += payload;
-          }
-          if (seen && (reply.length >= 12 || Date.now() - startedAt > 8e3)) break;
-        }
-        if (seen && (reply.length >= 12 || Date.now() - startedAt > 8e3)) break;
-      }
-      return { state: "checked", credit: 0, reply: String(reply).replace(/\s+/g, " ").trim().slice(0, 60) };
-    } catch (e) {
-      const nm = String((e && e.name) || "");
-      if (nm.includes("Abort") && reply) return { state: "checked", credit: 0, reply: reply.slice(0, 60) };
-      return { state: "error", code: 0, msg: String((e && e.message) || e).slice(0, 140) };
-    } finally {
-      clearTimeout(timer);
-      if (reader) {
-        try {
-          await reader.cancel();
-        } catch {
-        }
-      }
-    }
-  }
-  __name(chatPing, "chatPing");
-  __name2(chatPing, "chatPing");
   /** \u56FD\u9645\u7248\u7684\u4F59\u989D/\u5957\u9910\u4FE1\u606F\uFF08get-user-resource-summary\uFF09\uFF0C\u7528\u4E8E\u9762\u677F\u5C55\u793A */
   async function resourceSummary(at, region = "cn") {
     const rg = regionOf(region);
@@ -2180,7 +2081,7 @@ var WorkBuddy = (() => {
         total: a.total ?? null,
         plan: a.plan ?? null,
         totalSigned: a.totalSigned ?? 0
-        // 永远不返回令牌，连指纹都不给
+        // 姘歌繙涓嶈繑鍥炰护鐗岋紝杩炴寚绾归兘涓嶇粰
       });
     }
     return json2({ count: out.length, accounts: out });
@@ -2327,7 +2228,7 @@ var WorkBuddy = (() => {
         return json2({ error: e.message || String(e) }, 500);
       }
     },
-    /** Cloudflare Cron Trigger 到点自动跑 */
+    /** Cloudflare Cron Trigger 鍒扮偣鑷姩璺?*/
     async scheduled(event, env, ctx) {
       ctx.waitUntil(
         (async () => {
@@ -3033,7 +2934,7 @@ async function notifyConfigForUi(env) {
   const t = cfg.telegram || {};
   const q = cfg.qq || {};
   return {
-    // 明文字段：这个接口要 admin token 才能调，方便用户下次打开核对/修改
+    // 鏄庢枃瀛楁锛氳繖涓帴鍙ｈ admin token 鎵嶈兘璋冿紝鏂逛究鐢ㄦ埛涓嬫鎵撳紑鏍稿/淇敼
     telegram: { enabled: t.enabled !== false, token: t.token || "", chatId: t.chatId || "", tokenSet: !!t.token },
     qq: {
       enabled: q.enabled !== false,
@@ -3535,7 +3436,7 @@ var PAGE = `<!DOCTYPE html>
             font-family:var(--mono);font-size:11px;color:var(--dim)}
   .bal-pack b{color:var(--txt);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
   .bal-pack span:last-child{text-align:right}
-  /* 积分到期提醒（嵌在余额卡片内，按包列出） */
+  /* 绉垎鍒版湡鎻愰啋锛堝祵鍦ㄤ綑棰濆崱鐗囧唴锛屾寜鍖呭垪鍑猴級 */
   .exp-strip{margin:0 0 10px;padding:11px 13px;border-radius:10px;
              border:1px solid var(--line);background:var(--surface-2);display:none}
   .exp-strip.on{display:block}
@@ -4184,7 +4085,7 @@ function balToggle(el){
   if(det && det.className === 'bal-det') det.hidden = !det.hidden;
 }
 
-/* ---------------- 积分到期提醒（按包列出） ---------------- */
+/* ---------------- 绉垎鍒版湡鎻愰啋锛堟寜鍖呭垪鍑猴級 ---------------- */
 var EXPIRY_DAYS_UI = 7;
 var EXPIRY_URGENT_DAYS = 3;
 var EXPIRY_SOON_DAYS = 7;
@@ -4296,7 +4197,7 @@ function renderBal(d){
   ['trae','wb'].forEach(function(k){
     var p = pf[k] || {};
     var tot = (p.rows && p.rows.length && typeof p.total === 'number') ? p.total : null;
-    var sub = p.error ? '接口报错' : '合计剩余';
+    var sub = p.error ? '鎺ュ彛鎶ラ敊' : '鍚堣鍓╀綑';
 
     topHtml += '<div class="bal-chip"><div class="bk">' + BAL_NAME[k] + '</div>'
       + '<div class="bv">' + (tot === null ? '\u2014' : tot) + '</div>'
@@ -4701,6 +4602,11 @@ var worker_default = {
       if (path === "/cron") {
         const c = requireCron(request, env);
         if (!c.ok) return c.res;
+        // 幂等短路：今天已完成就直接返回
+        if (env.KV) {
+          const done = await env.KV.get("daydone:" + bjDateKey(Date.now())).catch(() => null);
+          if (done) return json({ at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"), daydone: true, skipped: true });
+        }
         const cronRun = await runAll(env, url.origin, false);
         ctx.waitUntil(snapshotHistory(env).catch(() => null));
         return json(cronRun);
@@ -4840,11 +4746,19 @@ var worker_default = {
       return json({ error: e.message || String(e) }, 500);
     }
   },
-  /** Cloudflare Cron Trigger：三个平台依次签到，互不影响 */
+  /** Cloudflare Cron Trigger：当天已全部签到则直接短路，不再跑签到也不再发通知 */
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
       (async () => {
         try {
+          // 幂等短路：今天已完成就直接返回，避免无谓的签到请求
+          if (env.KV) {
+            const done = await env.KV.get("daydone:" + bjDateKey(Date.now())).catch(() => null);
+            if (done) {
+              console.log("cron skipped: today already done");
+              return;
+            }
+          }
           const cronResult = await runAll(env, "https://cron.internal", false);
           await snapshotHistory(env);
           console.log("cron done:", JSON.stringify({ at: cronResult && cronResult.at, notifyError: cronResult && cronResult.notifyError || null }));
