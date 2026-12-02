@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>签到控制台 · Trae + WorkBuddy（演示站）</title>
+<style>
+  :root{
+    --bg:#eef1f5;--glow-a:rgba(16,160,110,.11);--glow-b:rgba(56,110,220,.09);--grid:rgba(15,23,42,.035);
+    --surface:#fff;--surface-2:#f6f8fa;--line:rgba(15,23,42,.09);--line-2:rgba(15,23,42,.16);
+    --txt:#0c141d;--dim:#5e6a78;--pri:#0d8a61;--pri-ink:#fff;--ring:rgba(13,138,97,.16);
+    --ok:#0d8a61;--ok-bg:rgba(13,138,97,.10);--warn:#9a6407;--warn-bg:rgba(190,124,15,.13);
+    --bad:#bf3529;--bad-bg:rgba(191,53,41,.10);--idle:#5e6a78;--idle-bg:rgba(15,23,42,.055);
+    --bar:rgba(238,241,245,.78);--sh-1:0 1px 2px rgba(15,23,42,.04),0 10px 26px -16px rgba(15,23,42,.22);
+    --sh-2:0 18px 44px -22px rgba(15,23,42,.35);--r:16px;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#070a0e;--glow-a:rgba(45,208,126,.16);--glow-b:rgba(70,110,255,.13);--grid:rgba(255,255,255,.035);
+      --surface:#101822;--surface-2:#0c131b;--line:rgba(255,255,255,.075);--line-2:rgba(255,255,255,.14);
+      --txt:#e8eef5;--dim:#8b98a7;--pri:#2fd07e;--pri-ink:#04150d;--ring:rgba(47,208,126,.20);
+      --ok:#3ddc97;--ok-bg:rgba(61,220,151,.13);--warn:#e6ae4a;--warn-bg:rgba(230,174,74,.13);
+      --bad:#ff7d6e;--bad-bg:rgba(255,125,110,.13);--idle:#8b98a7;--idle-bg:rgba(255,255,255,.06);
+      --bar:rgba(7,10,14,.72);--sh-1:0 1px 0 rgba(255,255,255,.03),0 14px 34px -22px rgba(0,0,0,.95);
+      --sh-2:0 26px 60px -30px rgba(0,0,0,1);
+    }
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased;
+       font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:radial-gradient(58% 46% at 8% -6%,var(--glow-a),transparent 62%),
+               radial-gradient(46% 42% at 96% 2%,var(--glow-b),transparent 62%)}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background-image:
+      linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+    background-size:46px 46px;
+    -webkit-mask-image:radial-gradient(72% 58% at 50% 0%,#000,transparent 78%);
+            mask-image:radial-gradient(72% 58% at 50% 0%,#000,transparent 78%)}
+  .wrap{position:relative;z-index:1;max-width:1920px;margin:0 auto;
+        padding:clamp(16px,2.6vw,36px) clamp(16px,3vw,44px) 68px}
+
+  .brand{display:flex;align-items:center;gap:13px}
+  .mark{width:44px;height:44px;flex:0 0 auto;border-radius:14px;display:grid;place-items:center;
+        background:linear-gradient(155deg,var(--pri),#0a6a4a);
+        box-shadow:var(--sh-2),inset 0 1px 0 rgba(255,255,255,.3)}
+  .mark svg{width:21px;height:21px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+  .eyebrow .ver{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:4px;
+    background:var(--idle-bg);color:var(--dim);letter-spacing:0;font-size:9.5px;text-transform:none}
+  h1{font-size:clamp(19px,2.6vw,23px);margin:1px 0 0;font-weight:700;letter-spacing:-.02em;line-height:1.25}
+
+  /* 演示环境横幅 */
+  .demo-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:11px 15px;
+    border:1px solid var(--warn);border-radius:12px;background:var(--warn-bg);color:var(--warn);
+    font-size:12.5px;line-height:1.5}
+  .demo-banner b{font-weight:700}
+  .demo-banner .sp{flex:1 1 0}
+
+  #loginView{min-height:min(74dvh,640px);display:grid;place-content:center;gap:26px}
+  .login-card{width:min(470px,92vw);padding:26px;background:var(--surface);border:1px solid var(--line);
+              border-radius:var(--r);box-shadow:var(--sh-1)}
+  .lbl{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;
+       text-transform:uppercase;color:var(--dim);margin-bottom:9px}
+  .field{display:flex;gap:10px}
+  .field input{flex:1;min-width:0}
+
+  input{font:inherit;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;
+        background:var(--surface);color:var(--txt);outline:none;transition:border-color .18s,box-shadow .18s;width:100%}
+  input::placeholder{color:var(--dim)}
+  input:focus{border-color:var(--pri);box-shadow:0 0 0 4px var(--ring)}
+  button{font:inherit;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+         padding:11px 18px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);color:var(--txt);
+         cursor:pointer;transition:transform .12s ease,box-shadow .18s ease,border-color .18s ease,filter .18s ease}
+  button:hover{border-color:var(--txt);transform:translateY(-1px);box-shadow:var(--sh-1)}
+  button:active{transform:none}
+  button:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+  button.pri{background:var(--pri);border-color:transparent;color:var(--pri-ink);
+             box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 12px 26px -14px var(--pri)}
+  button.pri:hover{border-color:transparent;filter:brightness(1.06)}
+  button:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+  .topbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:space-between;
+          gap:14px;flex-wrap:wrap;padding:12px 0 14px;margin-bottom:14px;background:var(--bar);
+          backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
+        background:var(--surface);font-size:12.5px;color:var(--dim);white-space:nowrap;box-shadow:var(--sh-1)}
+  .chip b{color:var(--txt);font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px}
+  .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+
+  .gh{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 15px;border-radius:12px;
+      border:1px solid var(--line-2);background:var(--surface);color:var(--txt);font-size:13px;font-weight:600;
+      text-decoration:none;white-space:nowrap;
+      transition:transform .12s ease,box-shadow .18s ease,border-color .18s ease,color .18s ease}
+  .gh svg{width:16px;height:16px;flex:0 0 auto;fill:currentColor}
+  .gh:hover{border-color:var(--txt);transform:translateY(-1px);box-shadow:var(--sh-1)}
+  .gh:active{transform:none}
+
+  .tabs{display:flex;gap:4px;margin-bottom:18px;padding:4px;border:1px solid var(--line);border-radius:14px;
+        background:var(--surface-2);width:fit-content;max-width:100%;overflow:auto}
+  .tab{display:inline-flex;align-items:center;gap:9px;padding:10px 20px;border:0;border-radius:10px;background:transparent;
+       color:var(--dim);font-size:14px;font-weight:600;white-space:nowrap;box-shadow:none}
+  .tab:hover{color:var(--txt);background:var(--ok-bg);transform:none;box-shadow:none}
+  .tab.on{background:var(--pri);color:var(--pri-ink);font-weight:700;box-shadow:0 6px 16px var(--ring)}
+  .tab.on:hover{background:var(--pri);color:var(--pri-ink)}
+  .tab b{font-family:var(--mono);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;
+         background:var(--idle-bg);color:var(--dim);font-variant-numeric:tabular-nums;transition:background .18s,color .18s}
+  .tab.on b{background:rgba(0,0,0,.16);color:var(--pri-ink)}
+
+  .grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) clamp(400px,32vw,560px);align-items:start}
+  .col{display:grid;gap:18px;min-width:0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--sh-1)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .card-head h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
+                text-transform:uppercase;color:var(--dim);font-weight:600}
+  .card-head .meta{font-family:var(--mono);font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;cursor:pointer}
+  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .actions .err{flex:1 1 100%;margin-top:2px}
+
+  .acct{display:flex;flex-direction:column;gap:14px}
+  .acct-item{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--surface-2)}
+  .acct-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .acct-pf{font-family:var(--mono);font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
+  .acct-nm{font-weight:700;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .acct-nm small{color:var(--dim);font-weight:400;font-family:var(--mono);font-size:11.5px;margin-left:8px}
+  .acct-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:12px}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:var(--surface)}
+  .stat .bk{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  .stat .bv{font-family:var(--mono);font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px;letter-spacing:-.02em}
+  .stat .bs{font-size:9.5px;color:var(--dim);font-family:var(--mono)}
+
+  .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+       font-size:12px;font-weight:600;white-space:nowrap}
+  .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
+  .t-ok{background:var(--ok-bg);color:var(--ok)}
+  .t-warn{background:var(--warn-bg);color:var(--warn)}
+  .t-bad{background:var(--bad-bg);color:var(--bad)}
+  .t-idle{background:var(--idle-bg);color:var(--idle)}
+  .hint{color:var(--dim);font-size:12.5px;margin-top:9px}
+  code{font-family:var(--mono);font-size:11.5px;background:var(--idle-bg);color:var(--txt);padding:2px 6px;border-radius:6px}
+  .empty{color:var(--dim);text-align:center;padding:26px 16px;font-size:13px}
+  .err{color:var(--bad);font-size:13px;margin-top:10px;white-space:pre-wrap}
+
+  /* 趋势 */
+  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  @media (max-width:840px){.trend-grid{grid-template-columns:1fr}}
+  .tcell{border:1px solid var(--line);border-radius:14px;padding:14px 15px;background:var(--surface-2);min-width:0}
+  .tcell .th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+  .tcell .tn{font-weight:700;font-size:13px;letter-spacing:-.01em;color:var(--txt)}
+  .tcell .tv{font-family:var(--mono);font-size:22px;font-weight:700;line-height:1.15;color:var(--txt);
+             font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin-top:4px}
+  .tcell .tv .u{font-size:10.5px;color:var(--dim);font-weight:600;margin-left:4px;letter-spacing:0}
+  .tcell .tsub{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:4px;
+               font-variant-numeric:tabular-nums;line-height:1.5}
+  .tcell .bars{display:flex;align-items:flex-end;gap:3px;height:50px;margin-top:12px}
+  .tcell .bars i{flex:1 1 0;min-width:4px;border-radius:3px 3px 0 0;background:currentColor;opacity:.75}
+  .tcell .bars i.zero{opacity:.18}
+  .tpill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-family:var(--mono);
+         font-size:10px;background:var(--ok-bg);color:var(--ok);white-space:nowrap}
+  .tpill.idle{background:var(--idle-bg);color:var(--dim)}
+  .tempty{padding:18px;text-align:center;color:var(--dim);font-size:12.5px}
+
+  /* 历史列表 */
+  .list table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+  .list td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .list th{text-align:left;padding:0 8px 9px;border-bottom:1px solid var(--line);color:var(--dim);
+           font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;
+           font-weight:600;white-space:nowrap}
+  .list tbody tr:hover{background:var(--surface-2)}
+  .list tbody tr:last-child td{border-bottom:0}
+  .list .time{font-family:var(--mono);font-size:11.5px;color:var(--dim);white-space:nowrap}
+  .list .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .list .gain{color:var(--ok);font-weight:700}
+
+  /* 通知弹窗 */
+  .nv-mask{position:fixed;inset:0;z-index:60;background:rgba(8,15,24,.42);
+    display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(3px)}
+  .nv-card{width:min(560px,100%);max-height:min(88vh,820px);display:flex;flex-direction:column;
+    background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh-2);overflow:hidden}
+  .nv-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .nv-head h3{margin:0;font-size:15px}
+  .nv-x{border:0;background:none;font-size:20px;line-height:1;color:var(--dim);padding:4px 8px;box-shadow:none}
+  .nv-x:hover{color:var(--txt);transform:none}
+  .nv-body{padding:6px 18px 14px;overflow:auto}
+  .nv-sec{padding:12px 0;border-bottom:1px dashed var(--line)}
+  .nv-sec:last-child{border-bottom:0}
+  .nv-h{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;margin-bottom:10px;cursor:pointer}
+  .nv-h input{width:15px;height:15px;accent-color:var(--pri);cursor:pointer}
+  .nv-row{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+  .nv-row>span{width:70px;flex:none;font-size:12.5px;color:var(--dim)}
+  .nv-row input{flex:1;min-width:0;font-size:13px;padding:8px 10px;border-radius:9px;
+    border:1px solid var(--line-2);background:var(--surface-2);color:var(--txt);font-family:inherit}
+  .nv-row input:focus{outline:2px solid var(--ring);border-color:var(--pri)}
+  .nv-tip{margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--dim)}
+  .nv-masked{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin:4px 0 0 0;word-break:break-all}
+  .nv-foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+  .nv-foot button{padding:8px 16px;font-size:13px}
+  .nv-msg{flex:1;font-size:12px;color:var(--dim);min-height:16px}
+
+  /* 提示气泡 */
+  #toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);z-index:80;
+    max-width:min(560px,90vw);padding:12px 18px;border-radius:12px;background:var(--txt);color:var(--bg);
+    box-shadow:var(--sh-2);font-size:13px;line-height:1.55;opacity:0;pointer-events:none;
+    transition:opacity .22s ease,transform .22s ease}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  .card,.login-card,.topbar,.tabs,.acct-item{animation:rise .55s cubic-bezier(.22,.9,.28,1) both}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+  @media (max-width:1080px){
+    .grid{grid-template-columns:minmax(0,1fr)}
+    .topbar{position:static}
+  }
+  @media (max-width:640px){
+    #loginView{min-height:auto;padding:36px 0}
+    .topbar .gh .gh-t{display:none}
+    .list thead{display:none}
+    .list tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}
+    .list td{display:flex;justify-content:space-between;gap:14px;padding:4px 0;border:0;text-align:right}
+    .list td::before{content:attr(data-label);text-align:left;font-family:var(--mono);font-size:10px;
+      letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="loginView">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
+      <div>
+        <div class="eyebrow">Daily Check-in · 演示环境</div>
+        <h1>签到控制台</h1>
+      </div>
+    </div>
+
+    <div class="demo-banner">
+      <b>⚠ 这是演示站</b>
+      <span class="sp">所有数据均为本地模拟，保存在浏览器 localStorage，<b>不会真实签到</b>、不请求任何真实接口。</span>
+    </div>
+
+    <div class="login-card">
+      <label class="lbl" for="pwd">登录密码</label>
+      <div class="field">
+        <input id="pwd" type="password" placeholder="任意输入即可进入（演示环境）" autocomplete="current-password">
+        <button id="loginbtn" class="pri">登录</button>
+      </div>
+      <div class="hint">演示站不校验密码，<b>随便输点什么点「登录」就能进入</b>。登录状态存在本机浏览器，公共电脑用完请点「退出登录」。</div>
+      <div class="err" id="loginErr"></div>
+    </div>
+  </div>
+
+  <div id="mainView" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
+        <div>
+          <div class="eyebrow">Daily Check-in <span class="ver">demo</span></div>
+          <h1>签到控制台</h1>
+        </div>
+      </div>
+      <div class="row">
+        <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
+        <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
+          <span class="gh-t">GitHub</span>
+        </a>
+        <button id="runAll" class="pri">全部签到</button>
+        <button id="notifyOpen" title="配置签到结果通知">通知</button>
+        <button id="logout">退出登录</button>
+      </div>
+    </header>
+
+    <div class="demo-banner">
+      <b>🧪 演示说明</b>
+      <span class="sp">下方两个账号均为本地假数据；「全部签到」「刷新余额」「通知测试」都只改 localStorage，不会触发任何真实请求。</span>
+      <button id="resetDemo" type="button" style="padding:6px 12px;font-size:12px">重置演示数据</button>
+    </div>
+
+    <section class="card" style="margin-bottom:18px">
+      <div class="card-head">
+        <h2>各账号积分</h2>
+        <span class="meta" id="balMeta" onclick="App.refreshBalance()" title="点击刷新余额">—</span>
+      </div>
+      <div id="acctList" class="acct"></div>
+    </section>
+
+    <section class="card" style="margin-bottom:18px">
+      <div class="card-head">
+        <h2>收益趋势</h2>
+        <span class="meta" id="trendMeta">—</span>
+      </div>
+      <div class="trend-grid" id="trendGrid"><div class="tempty">暂无历史数据：下一轮签到跑完后会自动生成</div></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>签到历史</h2>
+        <span class="meta" id="histMeta">—</span>
+      </div>
+      <div class="list" id="histList"><div class="empty">暂无记录</div></div>
+    </section>
+
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- 通知配置弹窗 -->
+<div class="nv-mask" id="nvModal" hidden>
+  <div class="nv-card">
+    <div class="nv-head">
+      <h3>签到结果通知</h3>
+      <button type="button" class="nv-x" id="nvClose">×</button>
+    </div>
+    <div class="nv-body">
+      <section class="nv-sec">
+        <label class="nv-h"><input type="checkbox" id="tgOn"> Telegram</label>
+        <div class="nv-row"><span>Bot Token</span><input id="tgToken" placeholder="123456:ABC-DEF..." autocomplete="off"></div>
+        <div class="nv-row"><span>Chat ID</span><input id="tgChat" placeholder="123456789" autocomplete="off"></div>
+        <p class="nv-masked" id="tgMasked"></p>
+        <p class="nv-tip">找 <b>@BotFather</b> 发 <code>/newbot</code> 拿 Token；演示站不会真正发送，只做本地模拟。</p>
+      </section>
+      <section class="nv-sec">
+        <label class="nv-h"><input type="checkbox" id="qqOn"> QQ 机器人</label>
+        <div class="nv-row"><span>AppID</span><input id="qqAppId" placeholder="q.qq.com 创建机器人后获得" autocomplete="off"></div>
+        <div class="nv-row"><span>AppSecret</span><input id="qqSecret" type="text" placeholder="同一页面的 AppSecret" autocomplete="off"></div>
+        <div class="nv-row"><span>OpenID</span><input id="qqOpenid" placeholder="user_openid，不是 QQ 号" autocomplete="off"></div>
+        <p class="nv-masked" id="qqMasked"></p>
+        <p class="nv-tip">以上字段仅存于浏览器 localStorage，回显时按尾 4 位掩码显示；演示站不会真正调用 QQ 接口。</p>
+      </section>
+    </div>
+    <div class="nv-foot">
+      <span class="nv-msg" id="nvMsg"></span>
+      <button type="button" id="nvTest">发测试</button>
+      <button type="button" class="pri" id="nvSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var $ = function(s){ return document.querySelector(s); };
+  var $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
+
+  /* ============================================================
+   * 本地假数据（localStorage 模拟后端）
+   * 说明：真实部署中，前端会 fetch 以下 API 路径，这里用 mock
+   * 拦截这些调用，全部改为读写 localStorage，绝不发起网络请求：
+   *   /api/ping          -> mockPing
+   *   /api/run-all       -> mockRunAll
+   *   /api/balance       -> mockBalance
+   *   /api/history       -> mockHistory
+   *   /api/notify        -> mockNotify (GET/POST)
+   *   /api/notify/test   -> mockNotifyTest
+   *   /trae/api/list|run, /wb/api/list|run -> 合并到 mockRunOne
+   * ============================================================ */
+  var DB_KEY = 'demo-workbuddy-checkin-v1';
+  var LOGIN_KEY = 'demo-workbuddy-logged-in';
+
+  function bjToday(){
+    return new Date(Date.now() + 8*3600e3).toISOString().slice(0,10);
+  }
+  function nowTs(){
+    return new Date(Date.now() + 8*3600e3).toISOString().replace('T',' ').slice(0,16);
+  }
+
+  function defaultDB(){
+    return {
+      accounts: [
+        { id:'demo-trae', platform:'trae', label:'demo-trae@example.com', note:'演示账号',
+          signedToday:null, lastState:'idle', lastGain:null,
+          credits:1280, total:8350, streak:5, lastRun:null },
+        { id:'demo-wb', platform:'wb', label:'demo-workbuddy@example.com', note:'演示账号',
+          signedToday:null, lastState:'idle', lastGain:null,
+          credits:860, total:4210, streak:3, lastRun:null }
+      ],
+      notify: {
+        telegram: { enabled:false, token:'', chatId:'' },
+        qq: { enabled:false, appId:'', secret:'', openid:'' }
+      },
+      history: [],   // [{d, pf, label, gain, bal}]
+      dayDone: ''
+    };
+  }
+
+  var db;
+  function loadDB(){
+    try{
+      var s = localStorage.getItem(DB_KEY);
+      if(s){
+        var d = JSON.parse(s);
+        if(d && d.accounts && d.notify) return d;
+      }
+    }catch(e){}
+    return defaultDB();
+  }
+  function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+  db = loadDB();
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+  }); }
+  function fmt(n){ return n==null||n==='' ? '—' : String(n); }
+  function mask(v){
+    v = String(v==null?'':v);
+    if(!v) return '';
+    return v.length <= 4 ? '****' : '••••' + v.slice(-4);
+  }
+
+  /* ---------------- Toast ---------------- */
+  var toastTimer = null;
+  function toast(msg, ms){
+    var el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('on');
+    if(toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove('on'); }, ms || 3200);
+  }
+
+  /* ---------------- 登录 / 退出 ---------------- */
+  function setLoginErr(m){ $('#loginErr').textContent = m ? String(m) : ''; }
+
+  function login(password){
+    var v = String(password==null?'':password).trim();
+    if(!v){ setLoginErr('请输入登录密码'); return; }
+    setLoginErr('');
+    localStorage.setItem(LOGIN_KEY, '1');
+    $('#loginView').hidden = true;
+    $('#mainView').hidden = false;
+    renderAll();
+    toast('欢迎来到演示站 · 任意密码已通过（不会真实校验）');
+  }
+
+  function logout(){
+    localStorage.removeItem(LOGIN_KEY);
+    $('#pwd').value = '';
+    setLoginErr('');
+    $('#mainView').hidden = true;
+    $('#loginView').hidden = false;
+  }
+
+  /* ---------------- 状态徽章 ---------------- */
+  function badgeOf(a){
+    var today = bjToday();
+    if(a.signedToday === today){
+      if(a.lastState === 'skipped') return '<span class="tag t-warn">已跳过</span>';
+      return '<span class="tag t-ok">已签到</span>';
+    }
+    return '<span class="tag t-idle">待签到</span>';
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function renderAccounts(){
+    var box = $('#acctList');
+    var today = bjToday();
+    var signed = 0;
+    var html = db.accounts.map(function(a){
+      var pfName = a.platform === 'trae' ? 'Trae' : 'WorkBuddy';
+      var mainVal = a.platform === 'trae' ? a.credits : a.total;
+      var mainLabel = a.platform === 'trae' ? '剩余积分' : '累计积分';
+      var subVal = a.platform === 'trae' ? ('累计 ' + fmt(a.total)) : ('连签 ' + fmt(a.streak) + ' 天');
+      return '<div class="acct-item">'
+        + '<div class="acct-top">'
+        +   '<span class="acct-pf">' + esc(pfName) + '</span>'
+        +   '<span class="acct-nm">' + esc(a.label) + '<small>' + esc(a.note) + '</small></span>'
+        +   '<span style="margin-left:auto">' + badgeOf(a) + '</span>'
+        + '</div>'
+        + '<div class="acct-stats">'
+        +   '<div class="stat"><div class="bk">' + esc(mainLabel) + '</div><div class="bv">' + fmt(mainVal) + '</div><div class="bs">' + esc(subVal) + '</div></div>'
+        +   '<div class="stat"><div class="bk">本次收益</div><div class="bv" style="color:var(--ok)">' + (a.lastGain!=null && a.signedToday===today ? '+' + a.lastGain : '—') + '</div><div class="bs">签到所得</div></div>'
+        +   '<div class="stat"><div class="bk">上次运行</div><div class="bv" style="font-size:13px;line-height:1.4">' + (a.lastRun ? esc(a.lastRun) : '暂无记录') + '</div><div class="bs">最近一次</div></div>'
+        + '</div>'
+        + '<div class="row" style="margin-top:12px">'
+        +   '<button class="pri" data-run="' + esc(a.platform) + '">立即签到</button>'
+        +   '<button data-refresh="' + esc(a.platform) + '">刷新</button>'
+        + '</div>'
+        + '</div>';
+    }).join('');
+    box.innerHTML = html;
+    var all = db.accounts;
+    var signedCount = all.filter(function(a){ return a.signedToday === today; }).length;
+    $('#statAll').textContent = signedCount + ' / ' + all.length;
+    $('#balMeta').textContent = '更新 ' + new Date(Date.now()+8*3600e3).toTimeString().slice(0,5);
+  }
+
+  function trendSpark(log, color){
+    var W = 220, H = 44, PAD = 4;
+    var max = 1;
+    log.forEach(function(g){ if(g > max) max = g; });
+    if(!log.length) return '';
+    var pts = log.map(function(g, i){
+      var x = log.length === 1 ? W/2 : (i/(log.length-1))*W;
+      var y = H - PAD - ((g||0)/max)*(H-PAD*2);
+      return [x.toFixed(1), y.toFixed(1)];
+    });
+    var line = pts.map(function(p){ return p[0]+','+p[1]; }).join(' ');
+    var area = 'M'+pts[0][0]+','+(H-PAD)+' L'+line+' L'+pts[pts.length-1][0]+','+(H-PAD)+' Z';
+    var last = pts[pts.length-1];
+    return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" style="display:block;width:100%;height:46px;margin-top:8px" aria-hidden="true">'
+      + '<path d="'+area+'" fill="'+color+'" fill-opacity="0.10" stroke="none"></path>'
+      + '<polyline points="'+line+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>'
+      + '<circle cx="'+last[0]+'" cy="'+last[1]+'" r="2.6" fill="'+color+'"></circle>'
+      + '</svg>';
+  }
+
+  function renderTrend(){
+    var grid = $('#trendGrid');
+    var today = bjToday();
+    var colors = { trae:'#2fd07e', wb:'#5b9cff' };
+    var names = { trae:'Trae', wb:'WorkBuddy' };
+    var html = ['trae','wb'].map(function(k){
+      var log = db.history.filter(function(h){ return h.pf === k; });
+      var gains = log.map(function(h){ return h.gain || 0; });
+      var sum = gains.reduce(function(s,x){ return s+x; }, 0);
+      var todayRec = null;
+      for(var i=log.length-1;i>=0;i--){ if(log[i].d === today){ todayRec = log[i]; break; } }
+      var acc = db.accounts.filter(function(a){ return a.platform === k; })[0] || {};
+      var bal = k === 'trae' ? acc.credits : acc.total;
+      var balLabel = k === 'trae' ? '剩余积分' : '累计积分';
+      var pill = todayRec
+        ? (todayRec.gain > 0 ? '<span class="tpill">今日 +' + todayRec.gain + '</span>' : '<span class="tpill idle">今日 0</span>')
+        : '<span class="tpill idle">今日未跑</span>';
+      var streak = 0;
+      for(var j=gains.length-1;j>=0;j--){ if(gains[j] > 0) streak++; else break; }
+      // 用最后 20 条画条形/折线
+      var lastGains = gains.slice(-20);
+      var barMax = Math.max.apply(null, lastGains.concat([1]));
+      var bars = lastGains.map(function(g){
+        var h = Math.max(6, Math.round((g/barMax)*100));
+        return '<i class="' + (g>0?'':'zero') + '" style="height:' + h + '%" title="' + g + '"></i>';
+      }).join('');
+      return '<div class="tcell" style="color:' + colors[k] + '">'
+        + '<div class="th"><span class="tn">' + names[k] + '</span>' + pill + '</div>'
+        + '<div class="tv" style="color:var(--txt)">' + (bal==null?'—':bal) + '<span class="u">' + balLabel + '</span></div>'
+        + '<div class="tsub">近 ' + log.length + ' 天到账 +' + (Math.round(sum*100)/100) + ' · 连签 ' + streak + ' 天</div>'
+        + (lastGains.length ? '<div class="bars">' + bars + '</div>' : '<div class="tempty">暂无数据</div>')
+        + '</div>';
+    }).join('');
+    grid.innerHTML = html;
+    $('#trendMeta').textContent = '近 ' + db.history.length + ' 次记录';
+  }
+
+  function renderHistory(){
+    var box = $('#histList');
+    if(!db.history.length){
+      box.innerHTML = '<div class="empty">暂无记录</div>';
+      $('#histMeta').textContent = '—';
+      return;
+    }
+    var rows = db.history.slice().reverse().slice(0, 30).map(function(h){
+      var pf = h.pf === 'trae' ? 'Trae' : 'WorkBuddy';
+      var gain = h.gain > 0 ? '<span class="num gain">+' + h.gain + '</span>' : '<span class="num">0</span>';
+      return '<tr>'
+        + '<td class="time" data-label="时间">' + esc(h.at || (h.d + ' 00:00')) + '</td>'
+        + '<td data-label="平台">' + pf + '</td>'
+        + '<td data-label="账号">' + esc(h.label) + '</td>'
+        + '<td data-label="收益">' + gain + '</td>'
+        + '<td class="num" data-label="余额">' + fmt(h.bal) + '</td>'
+        + '</tr>';
+    }).join('');
+    box.innerHTML = '<table><thead><tr><th>时间</th><th>平台</th><th>账号</th><th>收益</th><th>余额</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    $('#histMeta').textContent = '共 ' + db.history.length + ' 条';
+  }
+
+  function renderAll(){
+    renderAccounts();
+    renderTrend();
+    renderHistory();
+  }
+
+  /* ---------------- 签到逻辑（mock /api/run-all 与 /api/run?force=1） ---------------- */
+  function doSign(platforms){
+    var today = bjToday();
+    var targets = db.accounts.filter(function(a){ return platforms.indexOf(a.platform) !== -1; });
+    // 幂等短路：所选平台今天已全部完成
+    if(targets.length && targets.every(function(a){ return a.signedToday === today; })){
+      toast('今天已完成，无需重复签到（幂等短路）');
+      return;
+    }
+    var lines = [];
+    targets.forEach(function(a){
+      if(a.signedToday === today){
+        a.lastState = 'skipped';
+        lines.push(a.label + '：今天已签过，跳过');
+      } else {
+        var gain = 20 + Math.floor(Math.random() * 80);
+        a.signedToday = today;
+        a.lastState = 'checked';
+        a.lastGain = gain;
+        a.credits = (a.credits || 0) + gain;   // 剩余积分
+        a.total = (a.total || 0) + gain;       // 累计积分
+        a.streak = (a.streak || 0) + 1;        // 连签天数
+        a.lastRun = nowTs();
+        db.history.push({ d: today, at: nowTs(), pf: a.platform, label: a.label, gain: gain, bal: (a.platform==='trae'?a.credits:a.total) });
+        lines.push(a.label + '：签到成功 +' + gain + ' 积分');
+      }
+    });
+    saveDB();
+    renderAll();
+    toast(lines.join('；'));
+  }
+
+  function runAll(){
+    doSign(['trae','wb']);
+  }
+  function runOne(p){
+    doSign([p]);
+  }
+
+  /* ---------------- 刷新余额（mock /api/balance） ---------------- */
+  function refreshBalance(){
+    // 模拟查询：余额轻微变动
+    db.accounts.forEach(function(a){
+      var delta = Math.floor(Math.random() * 7) - 2; // -2 ~ +4
+      if(a.platform === 'trae') a.credits = Math.max(0, (a.credits||0) + delta);
+      else a.total = Math.max(0, (a.total||0) + delta);
+    });
+    saveDB();
+    renderAccounts();
+    toast('余额已刷新（模拟查询，数值轻微变动）');
+  }
+
+  /* ---------------- 通知配置（mock /api/notify 与 /api/notify/test） ---------------- */
+  function readNotifyForm(){
+    return {
+      telegram: { enabled: $('#tgOn').checked, token: $('#tgToken').value.trim(), chatId: $('#tgChat').value.trim() },
+      qq: { enabled: $('#qqOn').checked, appId: $('#qqAppId').value.trim(), secret: $('#qqSecret').value.trim(), openid: $('#qqOpenid').value.trim() }
+    };
+  }
+  function fillNotifyForm(){
+    var n = db.notify;
+    $('#tgOn').checked = !!n.telegram.enabled;
+    $('#tgToken').value = n.telegram.token || '';
+    $('#tgChat').value = n.telegram.chatId || '';
+    $('#qqOn').checked = !!n.qq.enabled;
+    $('#qqAppId').value = n.qq.appId || '';
+    $('#qqSecret').value = n.qq.secret || '';
+    $('#qqOpenid').value = n.qq.openid || '';
+    renderMasked();
+  }
+  function renderMasked(){
+    var n = db.notify;
+    $('#tgMasked').textContent = n.telegram.token ? ('已保存 Token：' + mask(n.telegram.token)) : '';
+    $('#qqMasked').textContent = n.qq.secret ? ('已保存 AppSecret：' + mask(n.qq.secret)) : '';
+  }
+  function notifyChannels(){
+    var ch = [];
+    var n = db.notify;
+    if(n.telegram.enabled && n.telegram.token && n.telegram.chatId) ch.push('Telegram');
+    if(n.qq.enabled && n.qq.appId && n.qq.openid) ch.push('QQ');
+    return ch;
+  }
+  function nvSave(){
+    db.notify = readNotifyForm();
+    saveDB();
+    renderMasked();
+    var ch = notifyChannels();
+    return ch;
+  }
+  function nvOpen(){
+    $('#nvModal').hidden = false;
+    $('#nvMsg').textContent = '';
+    fillNotifyForm();
+  }
+
+  /* ---------------- 重置演示数据 ---------------- */
+  function resetDemo(){
+    if(!confirm('确认清空所有演示数据并回到登录页？')) return;
+    localStorage.removeItem(DB_KEY);
+    localStorage.removeItem(LOGIN_KEY);
+    db = defaultDB();
+    $('#pwd').value = '';
+    setLoginErr('');
+    $('#mainView').hidden = true;
+    $('#loginView').hidden = false;
+    toast('演示数据已重置');
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  $('#loginbtn').onclick = function(){ login($('#pwd').value); };
+  $('#pwd').onkeydown = function(e){ if(e.key === 'Enter') login($('#pwd').value); };
+  $('#logout').onclick = function(){ if(confirm('退出登录？')) logout(); };
+  $('#runAll').onclick = runAll;
+  $('#resetDemo').onclick = resetDemo;
+
+  $('#notifyOpen').onclick = nvOpen;
+  $('#nvClose').onclick = function(){ $('#nvModal').hidden = true; };
+  $('#nvModal').addEventListener('click', function(ev){ if(ev.target === this) this.hidden = true; });
+
+  $('#nvSave').onclick = function(){
+    var ch = nvSave();
+    $('#nvMsg').textContent = ch.length ? ('已保存，启用：' + ch.join(' / ')) : '已保存，但还没有填完整可用的渠道';
+  };
+  $('#nvTest').onclick = function(){
+    var ch = nvSave();
+    if(!ch.length){
+      $('#nvMsg').textContent = '还没有配置通知渠道：先把 Telegram 或 QQ 机器人填好';
+      return;
+    }
+    // 模拟发送成功（绝不真实调用）
+    $('#nvMsg').textContent = '已发送（模拟）到 ' + ch.join(' / ');
+    toast('通知测试成功（模拟，未真实发送）');
+  };
+
+  // 账号卡片内的「立即签到 / 刷新」按钮（事件委托）
+  $('#acctList').addEventListener('click', function(ev){
+    var b = ev.target.closest('button');
+    if(!b) return;
+    if(b.dataset.run) runOne(b.dataset.run);
+    else if(b.dataset.refresh) refreshBalance();
+  });
+
+  // 启动：若已登录过则直接进入主界面
+  if(localStorage.getItem(LOGIN_KEY)){
+    $('#loginView').hidden = true;
+    $('#mainView').hidden = false;
+    renderAll();
+  } else {
+    renderAll();
+  }
+})();
+</script>
+</body>
+</html>
