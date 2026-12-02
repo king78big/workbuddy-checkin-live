@@ -50,24 +50,20 @@ wrangler deploy --no-bundle
 
 脚本是纯 fetch，读取环境变量后调用 Cloudflare API 上传 `worker.js`（附带绑定与 plain text 变量）。
 
-需要以下环境变量（`CLOUDFLARE_ACCOUNT_ID` 为必填，三个 KV id 缺一不可，否则脚本直接报错退出）：
+需要以下环境变量（缺任何一个脚本都会报错退出）：
 
 | 环境变量 | 必需 | 说明 |
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API 令牌 |
 | `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
 | `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id |
-| `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | ✅ | `TRAE_KV` 的 id |
-| `CLOUDFLARE_WB_KV_NAMESPACE_ID` | ✅ | `WB_KV` 的 id |
 
-> `wb_deploy.mjs` 部署时仍声明 `KV` / `TRAE_KV` / `WB_KV` 三个 KV 绑定（历史遗留），所以需要三个命名空间 id；代码运行时实际只读 `env.KV`。
+> 代码只用 `env.KV` 一个绑定（`trae:` / `wb:` 前缀隔离），脚本也只声明这一个，不再需要 `TRAE_KV` / `WB_KV`。
 
 ```bash
 export CLOUDFLARE_API_TOKEN='<你的令牌>'
 export CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
 export CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-export CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
-export CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
 node wb_deploy.mjs
 ```
 
@@ -77,12 +73,10 @@ Windows PowerShell 等价写法：
 $env:CLOUDFLARE_API_TOKEN='<你的令牌>'
 $env:CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
 $env:CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-$env:CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
-$env:CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
 node wb_deploy.mjs
 ```
 
-> `wb_deploy.mjs` 当前不检查 PUT 响应状态，成功与否需自己看响应体里的 `success` 字段，或随后访问页面确认。
+> `wb_deploy.mjs` 会检查 PUT 响应状态，失败时打印 HTTP 状态与响应体并以退出码 1 结束，可直接接 CI。
 
 脚本只上传脚本本身（不负责建 KV 命名空间、不负责配 Secret），所以 KV 命名空间要先用 wrangler 建好，Secret（`ADMIN_TOKEN`、`MASTER_KEY`、`GH_PAT`）要在控制台或 wrangler 配好：
 
@@ -90,14 +84,12 @@ node wb_deploy.mjs
 npm i -g wrangler
 wrangler login
 wrangler kv namespace create KV
-wrangler kv namespace create TRAE_KV
-wrangler kv namespace create WB_KV
 wrangler secret put ADMIN_TOKEN
 wrangler secret put MASTER_KEY
 wrangler secret put GH_PAT
 ```
 
-> 三个 KV 建好后的 id 分别填进 `CLOUDFLARE_KV_NAMESPACE_ID`、`CLOUDFLARE_TRAE_KV_NAMESPACE_ID`、`CLOUDFLARE_WB_KV_NAMESPACE_ID`。虽然代码运行时只读 `env.KV`，但 `wb_deploy.mjs` 部署时仍声明这三个绑定，缺一即报错退出。
+> 建好的 KV id 填进 `CLOUDFLARE_KV_NAMESPACE_ID`。
 
 ---
 
