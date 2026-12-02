@@ -61,3 +61,8 @@ const res = await fetch(`${API}/accounts/${ACCOUNT}/workers/scripts/${NAME}`, {
 const text = await res.text();
 console.log("status:", res.status);
 console.log(text.slice(0, 1500));
+if (!res.ok) {
+  console.error(`部署失败：HTTP ${res.status}`);
+  console.error(text.slice(0, 1500));
+  process.exit(1);
+}
