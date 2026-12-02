@@ -21,7 +21,7 @@ const bytes = readFileSync(WORKER);
 console.log("worker.js bytes:", bytes.length);
 
 // 注意：部署时 bindings 必须完整声明线上已有的所有绑定，否则会被清除
-// KV namespace_id 从环境变量读取，或留空时跳过该绑定（需自行在控制台配置）
+// 代码只使用 env.KV（trae: / wb: 前缀隔离），所以这里只声明一个 KV 绑定
 const bindings = [
   { name: "GH_REF", type: "plain_text", text: "main" },
   { name: "GH_REPO", type: "plain_text", text: "king78big/workbuddy-daily-actions" },
@@ -30,11 +30,9 @@ const bindings = [
 
 const kvBindings = {
   KV: process.env.CLOUDFLARE_KV_NAMESPACE_ID,
-  TRAE_KV: process.env.CLOUDFLARE_TRAE_KV_NAMESPACE_ID,
-  WB_KV: process.env.CLOUDFLARE_WB_KV_NAMESPACE_ID,
 };
 
-// KV 绑定必须齐全，否则部署会清掉线上已有绑定
+// KV 绑定必须填写，否则部署会清掉线上已有绑定
 for (const [name, nsid] of Object.entries(kvBindings)) {
   if (!nsid) {
     console.error(`缺少环境变量 CLOUDFLARE_${name}_NAMESPACE_ID，部署会清掉线上 ${name} 绑定，已中止`);
