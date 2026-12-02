@@ -441,7 +441,27 @@ var Trae = (() => {
   const INDEX_KEY = "index:accounts";
   async function listAccounts(env) {
     const raw = await env.TRAE_KV.get(INDEX_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    const have = new Set(list.map((x) => x && x.id).filter(Boolean));
+    const scan = await env.TRAE_KV.list({ prefix: "acct:" }).catch(() => null);
+    const keys = scan && scan.keys ? scan.keys : [];
+    let changed = false;
+    for (const k of keys) {
+      const id = String(k.name || "").replace(/^acct:/, "");
+      if (!id || have.has(id)) continue;
+      let meta = { id, label: id.slice(0, 8), createdAt: 0 };
+      try {
+        const acct = await getAccount(env, id);
+        if (acct) meta = { id, label: acct.label || meta.label, createdAt: acct.createdAt || 0 };
+      } catch {
+      }
+      list.push(meta);
+      have.add(id);
+      changed = true;
+    }
+    if (changed) await saveIndex(env, list).catch(() => null);
+    return list;
   }
   __name(listAccounts, "listAccounts");
   __name2(listAccounts, "listAccounts");
@@ -596,7 +616,7 @@ var Trae = (() => {
   __name2(json2, "json");
   function requireAdmin2(request, env) {
     const url = new URL(request.url);
-    const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token");
+    const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!env.ADMIN_TOKEN) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E ADMIN_TOKEN" }, 500) };
     if (!timingSafeEqual(given, env.ADMIN_TOKEN)) return { ok: false, res: json2({ error: "\u767B\u5F55\u5BC6\u7801\u4E0D\u6B63\u786E" }, 401) };
     return { ok: true };
@@ -604,10 +624,10 @@ var Trae = (() => {
   __name(requireAdmin2, "requireAdmin2");
   __name2(requireAdmin2, "requireAdmin");
   function requireCron2(request, env) {
-    const secret = env.CRON_SECRET || env.ADMIN_TOKEN;
+    const secret = env.CRON_SECRET;
     const url = new URL(request.url);
-    const given = request.headers.get("X-Cron-Secret") || url.searchParams.get("key");
-    if (!secret) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E CRON_SECRET / ADMIN_TOKEN" }, 500) };
+    const given = request.headers.get("X-Cron-Secret") || "";
+    if (!secret) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E CRON_SECRET" }, 500) };
     if (!timingSafeEqual(given, secret)) return { ok: false, res: json2({ error: "\u53E3\u4EE4\u4E0D\u5BF9" }, 401) };
     return { ok: true };
   }
@@ -1405,7 +1425,27 @@ var WorkBuddy = (() => {
   const INDEX_KEY = "index:accounts";
   async function listAccounts(env) {
     const raw = await env.WB_KV.get(INDEX_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    const have = new Set(list.map((x) => x && x.id).filter(Boolean));
+    const scan = await env.WB_KV.list({ prefix: "acct:" }).catch(() => null);
+    const keys = scan && scan.keys ? scan.keys : [];
+    let changed = false;
+    for (const k of keys) {
+      const id = String(k.name || "").replace(/^acct:/, "");
+      if (!id || have.has(id)) continue;
+      let meta = { id, label: id.slice(0, 8), region: "cn", createdAt: 0 };
+      try {
+        const acct = await getAccount(env, id);
+        if (acct) meta = { id, label: acct.label || meta.label, region: acct.region || "cn", createdAt: acct.createdAt || 0 };
+      } catch {
+      }
+      list.push(meta);
+      have.add(id);
+      changed = true;
+    }
+    if (changed) await saveIndex(env, list).catch(() => null);
+    return list;
   }
   __name(listAccounts, "listAccounts");
   __name2(listAccounts, "listAccounts");
@@ -1844,8 +1884,8 @@ var WorkBuddy = (() => {
   async function growthActivate(at, region) {
     const rg = regionOf(region);
     const uid = uidFromToken(at);
-    if (!uid) return { state: "error", code: 0, msg: "鏃犳硶浠庝护鐗岃В鏋?uid" };
-    const prompt = rg.activePrompt || "浣犲ソ";
+    if (!uid) return { state: "error", code: 0, msg: "\u65E0\u6CD5\u4ECE\u4EE4\u724C\u89E3\u6790uid" };
+    const prompt = rg.activePrompt || "\u4F60\u597D";
     const model = rg.activeModel || "deepseek-v4.1-flash";
     const before = await fetchGrowthToday(at, uid, rg.key);
     if (before?.isActive === true) {
@@ -1864,7 +1904,7 @@ var WorkBuddy = (() => {
         return { state: "checked", credit: 0, score: now.score, reply: now.statusText || "", conversationId };
       }
     }
-    return { state: "error", code: 0, msg: "ACP 浼氳瘽宸插彂閫佷絾 heatmap 浠嶆湭鐐逛寒", conversationId };
+    return { state: "error", code: 0, msg: "ACP \u4F1A\u8BDD\u5DF2\u53D1\u9001\u4F46 heatmap \u4ECD\u672A\u70B9\u4EAE", conversationId };
   }
   __name(growthActivate, "growthActivate");
   __name2(growthActivate, "growthActivate");
@@ -2003,7 +2043,7 @@ var WorkBuddy = (() => {
   __name2(json2, "json");
   function requireAdmin2(request, env) {
     const url = new URL(request.url);
-    const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token");
+    const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!env.ADMIN_TOKEN) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E ADMIN_TOKEN" }, 500) };
     if (!timingSafeEqual(given, env.ADMIN_TOKEN)) {
       return { ok: false, res: json2({ error: "\u767B\u5F55\u5BC6\u7801\u4E0D\u6B63\u786E" }, 401) };
@@ -2013,10 +2053,10 @@ var WorkBuddy = (() => {
   __name(requireAdmin2, "requireAdmin2");
   __name2(requireAdmin2, "requireAdmin");
   function requireCron2(request, env) {
-    const secret = env.CRON_SECRET || env.ADMIN_TOKEN;
+    const secret = env.CRON_SECRET;
     const url = new URL(request.url);
-    const given = request.headers.get("X-Cron-Secret") || url.searchParams.get("key");
-    if (!secret) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E CRON_SECRET / ADMIN_TOKEN" }, 500) };
+    const given = request.headers.get("X-Cron-Secret") || "";
+    if (!secret) return { ok: false, res: json2({ error: "\u672A\u914D\u7F6E CRON_SECRET" }, 500) };
     if (!timingSafeEqual(given, secret)) return { ok: false, res: json2({ error: "\u53E3\u4EE4\u4E0D\u5BF9" }, 401) };
     return { ok: true };
   }
@@ -2095,6 +2135,11 @@ var WorkBuddy = (() => {
       const row = { id: acct.id, label: acct.label, region: regionOf(acct.region).key, tokenRefreshedAt: acct.tokenRefreshedAt || null };
       try {
         const t = await refreshTokens(acct.refreshToken, row.region);
+        if (t && t.refreshToken && t.refreshToken !== acct.refreshToken) {
+          acct.refreshToken = t.refreshToken;
+          acct.tokenRefreshedAt = Date.now();
+          await putAccount(env, acct);
+        }
         const at = t.accessToken;
         try {
           const p = String(at).split(".");
@@ -2329,7 +2374,7 @@ __name(safeEqual, "safeEqual");
 __name2(safeEqual, "safeEqual");
 function requireAdmin(request, env) {
   const url = new URL(request.url);
-  const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "") || url.searchParams.get("token");
+  const given = request.headers.get("X-Admin-Token") || (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!env.ADMIN_TOKEN) return { ok: false, res: json({ error: "\u672A\u914D\u7F6E ADMIN_TOKEN" }, 500) };
   if (!safeEqual(given, env.ADMIN_TOKEN)) return { ok: false, res: json({ error: "\u767B\u5F55\u5BC6\u7801\u4E0D\u6B63\u786E" }, 401) };
   return { ok: true };
@@ -2337,10 +2382,10 @@ function requireAdmin(request, env) {
 __name(requireAdmin, "requireAdmin");
 __name2(requireAdmin, "requireAdmin");
 function requireCron(request, env) {
-  const secret = env.CRON_SECRET || env.ADMIN_TOKEN;
+  const secret = env.CRON_SECRET;
   const url = new URL(request.url);
-  const given = request.headers.get("X-Cron-Secret") || url.searchParams.get("key");
-  if (!secret) return { ok: false, res: json({ error: "\u672A\u914D\u7F6E CRON_SECRET / ADMIN_TOKEN" }, 500) };
+  const given = request.headers.get("X-Cron-Secret") || "";
+  if (!secret) return { ok: false, res: json({ error: "\u672A\u914D\u7F6E CRON_SECRET" }, 500) };
   if (!safeEqual(given, secret)) return { ok: false, res: json({ error: "\u53E3\u4EE4\u4E0D\u5BF9" }, 401) };
   return { ok: true };
 }
@@ -2395,16 +2440,16 @@ async function runAll(env, origin, force) {
     }
   }
   const out = {};
-  for (const [key, mod, e] of [
+  await Promise.all([
     ["trae", Trae, traeEnv(env)],
     ["wb", WorkBuddy, wbEnv(env)]
-  ]) {
+  ].map(async ([key, mod, e]) => {
     try {
       out[key] = await runPlatform(mod, e, origin, force);
     } catch (err) {
       out[key] = { error: err.message || String(err) };
     }
-  }
+  }));
   const result = {
     at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"),
     ...out
@@ -2417,6 +2462,7 @@ async function runAll(env, origin, force) {
     try {
       const n = await notifyRun(env, result);
       if (n && n.errors) result.notifyError = n.errors;
+      else if (n && n.skipped) result.notifySkipped = true;
     } catch (err) {
       result.notifyError = [String(err.message || err)];
     }
@@ -2535,7 +2581,8 @@ async function recordNotifyStatus(env, result) {
   const status = {
     at: result && result.at ? result.at : bjDateKey(Date.now()),
     ts: Date.now(),
-    ok: !(result && result.notifyError),
+    ok: !(result && result.notifyError) && !(result && result.notifySkipped),
+    skipped: !!(result && result.notifySkipped),
     errors: result && result.notifyError ? result.notifyError : null
   };
   try {
@@ -2592,6 +2639,8 @@ __name(groupPacks, "groupPacks");
 __name2(groupPacks, "groupPacks");
 async function balancesOf(env) {
   const out = { at: Date.now(), platforms: {} };
+  await Promise.all([
+    (async () => {
   try {
     let total = 0;
     const rows = [];
@@ -2636,6 +2685,8 @@ async function balancesOf(env) {
   } catch (e) {
     out.platforms.trae = { error: String(e && e.message || e) };
   }
+    })(),
+    (async () => {
   try {
     let total = 0;
     const rows = [];
@@ -2686,6 +2737,8 @@ async function balancesOf(env) {
   } catch (e) {
     out.platforms.wb = { error: String(e && e.message || e) };
   }
+    })(),
+  ]);
   return out;
 }
 __name(balancesOf, "balancesOf");
@@ -2935,11 +2988,11 @@ async function notifyConfigForUi(env) {
   const q = cfg.qq || {};
   return {
     // 鏄庢枃瀛楁锛氳繖涓帴鍙ｈ admin token 鎵嶈兘璋冿紝鏂逛究鐢ㄦ埛涓嬫鎵撳紑鏍稿/淇敼
-    telegram: { enabled: t.enabled !== false, token: t.token || "", chatId: t.chatId || "", tokenSet: !!t.token },
+    telegram: { enabled: t.enabled !== false, token: mask(t.token), chatId: t.chatId || "", tokenSet: !!t.token },
     qq: {
       enabled: q.enabled !== false,
       appId: q.appId || "",
-      secret: q.secret || "",
+      secret: mask(q.secret),
       secretSet: !!q.secret,
       openid: q.openid || "",
       sandbox: !!q.sandbox
@@ -4047,7 +4100,7 @@ function renderTrend(d){
     var tail = '';
     if(nt && nt.ts){
       var hh = new Date(nt.ts).toTimeString().slice(0,5);
-      tail = ' \xB7 \u901A\u77E5 ' + hh + (nt.ok ? ' \u5DF2\u53D1' : ' \u5931\u8D25');
+      tail = ' \xB7 \u901A\u77E5 ' + hh + (nt.skipped ? ' \u8DF3\u8FC7' : (nt.ok ? ' \u5DF2\u53D1' : ' \u5931\u8D25'));
     }
     $('#trendMeta').textContent = '\u8FD1 ' + n + ' \u5929 \xB7 ' + (today ? today.slice(5) : '') + tail;
   }
@@ -4197,7 +4250,7 @@ function renderBal(d){
   ['trae','wb'].forEach(function(k){
     var p = pf[k] || {};
     var tot = (p.rows && p.rows.length && typeof p.total === 'number') ? p.total : null;
-    var sub = p.error ? '鎺ュ彛鎶ラ敊' : '鍚堣鍓╀綑';
+    var sub = p.error ? '\u63A5\u53E3\u62A5\u9519' : '\u5408\u8BA1\u5269\u4F59';
 
     topHtml += '<div class="bal-chip"><div class="bk">' + BAL_NAME[k] + '</div>'
       + '<div class="bv">' + (tot === null ? '\u2014' : tot) + '</div>'
@@ -4419,16 +4472,18 @@ function nvOpen(){
 }
 
 function nvPayload(){
+  var M = '\u5DF2\u914D\u7F6E';
+  var unmask = function(v){ v = String(v||'').trim(); return v.indexOf(M) === 0 ? '' : v; };
   return {
     telegram: {
       enabled: $('#tgOn').checked,
-      token: $('#tgToken').value.trim(),
+      token: unmask($('#tgToken').value),
       chatId: $('#tgChat').value.trim(),
     },
     qq: {
       enabled: $('#qqOn').checked,
       appId: $('#qqAppId').value.trim(),
-      secret: $('#qqSecret').value.trim(),
+      secret: unmask($('#qqSecret').value),
       openid: $('#qqOpenid').value.trim(),
     },
   };
@@ -4796,8 +4851,8 @@ var index_default = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/trigger-github") {
-      const token = request.headers.get("x-admin-token") || url.searchParams.get("key") || "";
-      if (token !== env.ADMIN_TOKEN) {
+      const token = request.headers.get("x-admin-token") || "";
+      if (!safeEqual(token, env.ADMIN_TOKEN)) {
         return new Response(JSON.stringify({ error: "unauthorized" }), {
           status: 401,
           headers: { "Content-Type": "application/json" }
