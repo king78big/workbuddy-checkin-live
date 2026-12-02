@@ -91,24 +91,20 @@ wrangler deploy --no-bundle
 
 ### 方式二：`wb_deploy.mjs`（备选，纯 fetch，不需要 wrangler）
 
-脚本读取环境变量并调用 Cloudflare API 上传脚本，需要这些环境变量（`CLOUDFLARE_ACCOUNT_ID` 为必填，三个 KV id 缺一不可，否则脚本直接报错退出）：
+脚本读取环境变量并调用 Cloudflare API 上传脚本，需要这些环境变量：
 
 | 环境变量 | 必需 | 说明 |
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API 令牌 |
 | `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
-| `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id |
-| `CLOUDFLARE_TRAE_KV_NAMESPACE_ID` | ✅ | `TRAE_KV` 的 id |
-| `CLOUDFLARE_WB_KV_NAMESPACE_ID` | ✅ | `WB_KV` 的 id |
+| `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id（`wrangler kv namespace create KV` 获取） |
 
-> `wb_deploy.mjs` 部署时仍声明 `KV` / `TRAE_KV` / `WB_KV` 三个 KV 绑定（历史遗留），所以需要三个命名空间 id；运行时代码实际只读 `env.KV`。KV 命名空间与 Secret 需先用 wrangler 建好，详见 [INSTALL.md](INSTALL.md)。
+> 代码只使用 `env.KV` 一个绑定，脚本也只声明这一个，不再需要 `TRAE_KV` / `WB_KV`。KV 命名空间与 Secret 需先建好，详见 [INSTALL.md](INSTALL.md)。
 
 ```bash
 export CLOUDFLARE_API_TOKEN='<你的令牌>'
 export CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
 export CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-export CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
-export CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
 node wb_deploy.mjs
 ```
 
@@ -118,12 +114,10 @@ Windows PowerShell 等价写法：
 $env:CLOUDFLARE_API_TOKEN='<你的令牌>'
 $env:CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
 $env:CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-$env:CLOUDFLARE_TRAE_KV_NAMESPACE_ID='<TRAE_KV id>'
-$env:CLOUDFLARE_WB_KV_NAMESPACE_ID='<WB_KV id>'
 node wb_deploy.mjs
 ```
 
-> `wb_deploy.mjs` 当前不检查 PUT 响应状态，成功与否需自己看响应体里的 `success` 字段，或随后访问页面确认。
+> `wb_deploy.mjs` 会检查 PUT 响应状态：失败时打印 HTTP 状态与响应体，并以退出码 1 结束，可直接接 CI。
 
 ---
 
@@ -136,7 +130,7 @@ node wb_deploy.mjs
 | `ADMIN_TOKEN` | ✅ | 控制台登录密码 + 管理接口鉴权，自行设置，建议 16 位以上 |
 | `MASTER_KEY` | ✅ | 唯一实际生效的加密密钥：32 字节随机值的 base64（44 字符，`=` 结尾），加密所有账号令牌。**丢失 = 全部重新扫码** |
 | `GH_PAT` | ✅（用于双通道） | GitHub Personal Access Token，触发另一个仓库的 Actions workflow |
-| `CRON_SECRET` | 可选 | `/cron` 独立鉴权密钥；未配置时回退用 `ADMIN_TOKEN` |
+| `CRON_SECRET` | 可选 | `/cron` 独立鉴权密钥。**未配置时 `/cron` 直接返回 500，不再回退 `ADMIN_TOKEN`**；定时触发的 `scheduled` 不受影响 |
 
 这三个 Secret（`ADMIN_TOKEN` / `MASTER_KEY` / `GH_PAT`）连同 `KV` 绑定，与 `package.json` 的 `cloudflare.bindings`、`.dev.vars.example` 完全一致。
 
@@ -166,7 +160,7 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 
 ## 接口列表
 
-鉴权方式：管理接口用 `X-Admin-Token` 请求头（或 `Authorization: Bearer <token>`、`?token=<token>`）；`/cron` 用 `X-Cron-Secret` 或 `?key=`（回退 `ADMIN_TOKEN`）。
+鉴权方式：管理接口用 `X-Admin-Token` 请求头（或 `Authorization: Bearer <token>`）；`/cron` 用 `X-Cron-Secret` 请求头。**两者都不再接受 URL 查询参数**，密钥不会出现在访问日志和浏览器历史里。
 
 | 路径 | 方法 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
