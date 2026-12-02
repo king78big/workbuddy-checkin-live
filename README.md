@@ -33,6 +33,28 @@
 
 ---
 
+## 界面预览
+
+下面的截图全部来自上面那个在线演示站，账号和积分都是演示数据。
+
+| 登录 | 控制台 |
+| --- | --- |
+| ![登录](docs/screenshots/01-login.png) | ![控制台](docs/screenshots/02-dashboard.png) |
+
+**账号与签到状态**（Trae）：
+
+![Trae 账号](docs/screenshots/03-accounts-trae.png)
+
+**账号与签到状态**（WorkBuddy，带连签天数与本期余量）：
+
+![WorkBuddy 账号](docs/screenshots/04-accounts-wb.png)
+
+**通知设置**（Telegram / QQ 机器人，已保存的密钥回显为「已配置 ·尾4位」）：
+
+![通知设置](docs/screenshots/05-notify.png)
+
+---
+
 ## 功能特性
 
 1. **自动签到**：Cron 定时跑，或手动点「全部签到」、打 `/cron`、`/api/run-all`，同一套 `runAll()` 链路，签完必发汇总通知。
