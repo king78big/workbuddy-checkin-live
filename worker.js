@@ -4076,7 +4076,7 @@ function renderTrend(d){
     });
     var live = (state.bal && state.bal[k] !== null && state.bal[k] !== undefined) ? state.bal[k] : null;
     var balVal = live !== null ? live : balHist;
-    var balLabel = k === 'trae' ? '\u5269\u4F59\u79EF\u5206' : '\u7D2F\u8BA1\u79EF\u5206';
+    var balLabel = '\u5269\u4F59\u79EF\u5206';
     var g = now ? (Number(now.gain) || 0) : null;
     var pill = now
       ? (g > 0 ? '<span class="tpill">\u4ECA\u65E5 +' + g + '</span>' : '<span class="tpill idle">\u4ECA\u65E5 0</span>')
@@ -4276,7 +4276,7 @@ function renderBal(d){
       + '<span class="bal-pf">' + BAL_NAME[x.pf] + '</span>'
       + '<span class="bal-nm" title="' + esc(r.label || '') + '">' + esc(r.label || '') + '</span>'
       + '<span class="bal-rt">' + (val === null ? '\u2014' : balNum(val))
-      + (val === null ? '' : '<small>' + (isRemain ? '\u5269\u4F59' : '\u7D2F\u8BA1') + '</small>') + '</span>'
+      + (val === null ? '' : '<small>\u5269\u4F59</small>') + '</span>'
       + '<span class="bal-ex' + ex[1] + '" title="' + esc((r.note ? r.note + ' \xB7 ' : '') + (balDate(r) ? balDate(r) + ' \u5230\u671F' : '\u65E0\u5230\u671F\u4FE1\u606F')) + '">' + ex[0] + '</span>'
       + '</div>' + det + '</div>';
   });
