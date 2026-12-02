@@ -462,9 +462,9 @@
     var signed = 0;
     var html = db.accounts.map(function(a){
       var pfName = a.platform === 'trae' ? 'Trae' : 'WorkBuddy';
-      var mainVal = a.platform === 'trae' ? a.credits : a.total;
-      var mainLabel = a.platform === 'trae' ? '剩余积分' : '累计积分';
-      var subVal = a.platform === 'trae' ? ('累计 ' + fmt(a.total)) : ('连签 ' + fmt(a.streak) + ' 天');
+      var mainVal = a.credits;
+      var mainLabel = '剩余积分';
+      var subVal = '累计 ' + fmt(a.total) + ' · 连签 ' + fmt(a.streak) + ' 天';
       return '<div class="acct-item">'
         + '<div class="acct-top">'
         +   '<span class="acct-pf">' + esc(pfName) + '</span>'
@@ -522,7 +522,7 @@
       for(var i=log.length-1;i>=0;i--){ if(log[i].d === today){ todayRec = log[i]; break; } }
       var acc = db.accounts.filter(function(a){ return a.platform === k; })[0] || {};
       var bal = k === 'trae' ? acc.credits : acc.total;
-      var balLabel = k === 'trae' ? '剩余积分' : '累计积分';
+      var balLabel = '剩余积分';
       var pill = todayRec
         ? (todayRec.gain > 0 ? '<span class="tpill">今日 +' + todayRec.gain + '</span>' : '<span class="tpill idle">今日 0</span>')
         : '<span class="tpill idle">今日未跑</span>';
@@ -597,7 +597,7 @@
         a.total = (a.total || 0) + gain;       // 累计积分
         a.streak = (a.streak || 0) + 1;        // 连签天数
         a.lastRun = nowTs();
-        db.history.push({ d: today, at: nowTs(), pf: a.platform, label: a.label, gain: gain, bal: (a.platform==='trae'?a.credits:a.total) });
+        db.history.push({ d: today, at: nowTs(), pf: a.platform, label: a.label, gain: gain, bal: a.credits });
         lines.push(a.label + '：签到成功 +' + gain + ' 积分');
       }
     });
@@ -618,8 +618,7 @@
     // 模拟查询：余额轻微变动
     db.accounts.forEach(function(a){
       var delta = Math.floor(Math.random() * 7) - 2; // -2 ~ +4
-      if(a.platform === 'trae') a.credits = Math.max(0, (a.credits||0) + delta);
-      else a.total = Math.max(0, (a.total||0) + delta);
+      a.credits = Math.max(0, (a.credits||0) + delta);
     });
     saveDB();
     renderAccounts();
