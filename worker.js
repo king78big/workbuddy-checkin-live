@@ -1881,12 +1881,113 @@ var WorkBuddy = (() => {
   }
   __name(sendAcpSession, "sendAcpSession");
   __name2(sendAcpSession, "sendAcpSession");
+  /**
+   * Parse the upstream `credits` string into a credit multiplier.
+   * Observed forms: "x0.79 credits", "x0.05", "x0.00 credits", and absent.
+   * Unparsable values yield undefined so an absent rate is never read as free.
+   */
+  function parseCreditMultiplier(value) {
+    if (typeof value !== "string") return void 0;
+    const match = /x\s*([0-9]*\.?[0-9]+)/iu.exec(value);
+    if (match === null) return void 0;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : void 0;
+  }
+  __name(parseCreditMultiplier, "parseCreditMultiplier");
+  __name2(parseCreditMultiplier, "parseCreditMultiplier");
+  /**
+   * Pick a free model for the international region's "keep-alive" message.
+   *
+   * Free means `creditMultiplier === 0` EXACTLY (an absent multiplier is NOT
+   * free). Reads `/v3/config` as the CLI channel, which is the only channel
+   * that publishes the `deepseek-v4.1-flash (x0.00)` row; the app channel hides
+   * it and would leave the paid twin `deepseek-v4.1-flash-sg (x0.03)` as the
+   * only candidate. Among free candidates the largest context window wins.
+   *
+   * When there is no free model, falls back to the lowest multiplier (cheapest),
+   * breaking ties randomly. Returns undefined only when no rated model exists.
+   */
+  async function fetchFreeModel(at, uid, region) {
+    const rg = regionOf(region);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15e3);
+    try {
+      const res = await fetch(`${rg.api}/v3/config`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${at}`,
+          Accept: "application/json",
+          "User-Agent": "CLI/2.63.2 CodeBuddy/2.63.2",
+          "X-User-Id": uid,
+          "X-Domain": rg.domain,
+          "X-Product": "SaaS",
+          "X-Requested-With": "XMLHttpRequest",
+          Origin: rg.api,
+          Referer: `${rg.api}/`
+        },
+        signal: ctrl.signal
+      });
+      if (!res.ok) return void 0;
+      const json3 = await res.json();
+      if (json3?.code !== 0 || !json3?.data) return void 0;
+      const data = json3.data;
+      const byId = /* @__PURE__ */ new Map();
+      for (const m of Array.isArray(data.models) ? data.models : []) {
+        if (!m || typeof m !== "object" || m.disabled === true) continue;
+        const id = typeof m.id === "string" ? m.id : "";
+        const input = Number(m.maxInputTokens) || 0;
+        if (!id || input <= 0) continue;
+        byId.set(id, { id, input, multiplier: parseCreditMultiplier(m.credits) });
+      }
+      let ids = null;
+      for (const agent of Array.isArray(data.agents) ? data.agents : []) {
+        if (agent && typeof agent === "object" && agent.name === "cli" && Array.isArray(agent.models)) {
+          ids = agent.models.filter((x) => typeof x === "string");
+          break;
+        }
+      }
+      if (ids === null || ids.length === 0) ids = [...byId.keys()];
+      // 1) Prefer a free model (multiplier exactly 0); largest context wins.
+      let best;
+      for (const id of ids) {
+        const m = byId.get(id);
+        if (!m || m.multiplier !== 0) continue;
+        if (best === void 0 || m.input > best.input) best = m;
+      }
+      if (best !== void 0) return best.id;
+      // 2) No free model: pick the lowest multiplier; ties broken randomly.
+      const rated = [];
+      for (const id of ids) {
+        const m = byId.get(id);
+        if (!m || typeof m.multiplier !== "number") continue;
+        rated.push(m);
+      }
+      if (rated.length === 0) return void 0;
+      let lowest = Infinity;
+      for (const m of rated) {
+        if (m.multiplier < lowest) lowest = m.multiplier;
+      }
+      const tied = rated.filter((m) => m.multiplier === lowest);
+      const pick = tied[Math.floor(Math.random() * tied.length)];
+      return pick?.id;
+    } catch {
+      return void 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  __name(fetchFreeModel, "fetchFreeModel");
+  __name2(fetchFreeModel, "fetchFreeModel");
   async function growthActivate(at, region) {
     const rg = regionOf(region);
     const uid = uidFromToken(at);
     if (!uid) return { state: "error", code: 0, msg: "\u65E0\u6CD5\u4ECE\u4EE4\u724C\u89E3\u6790uid" };
     const prompt = rg.activePrompt || "\u4F60\u597D";
-    const model = rg.activeModel || "deepseek-v4.1-flash";
+    let model = rg.activeModel || "deepseek-v4.1-flash";
+    if (rg.key === "intl") {
+      const freeModel = await fetchFreeModel(at, uid, rg.key);
+      if (freeModel) model = freeModel;
+    }
     const before = await fetchGrowthToday(at, uid, rg.key);
     if (before?.isActive === true) {
       return { state: "already", credit: 0, score: before.score, reply: before.statusText || "" };
