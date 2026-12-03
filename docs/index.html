@@ -839,17 +839,21 @@ var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#
 var trendTimer = null;
 
 function trendSparkBal(vals){
-  var arr = [], carry = null;
-  for(var i = 0; i < vals.length; i++){
+  // 点的横坐标按它在历史里的真实位置算，而不是"画的第几个点"。
+  // 否则新增账号（前几天没数据）曲线会从最左边画起，
+  // 和横轴日期对不上，几张卡也无法横向比较。
+  var pts = [], carry = null, n = vals.length;
+  for(var i = 0; i < n; i++){
     var v = vals[i];
     v = (v === null || v === undefined) ? null : Number(v);
     if(v !== null && isFinite(v)){ carry = v; }
     else if(carry !== null){ v = carry; }
-    else { continue; }
-    arr.push(v);
+    else { continue; }   // 还没有任何数据：这个日期就留空，但不压缩前面的位置
+    pts.push({ i: i, v: v });
   }
-  if(arr.length < 1) return '';
+  if(!pts.length) return '';
   var W = 260, H = 50, PAD = 4;
+  function xAt(i){ return n <= 1 ? W / 2 : (i / (n - 1)) * W; }
   // 图形用 preserveAspectRatio="none" 横向拉满，所以 <circle> 会被拉成椭圆。
   // 改用零长度线段 + round 端帽，并加 vector-effect="non-scaling-stroke"，
   // 径向尺寸按屏幕像素计算，因此始终是正圆。
@@ -858,19 +862,19 @@ function trendSparkBal(vals){
       + ' stroke="currentColor" stroke-width="' + (r * 2) + '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
   }
   // 单点：仅画一个起始点，提示从今天开始记录
-  if(arr.length === 1){
-    var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
+  if(pts.length === 1){
+    var cx = xAt(pts[0].i).toFixed(1), cy = (H / 2).toFixed(1);
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
       + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
       + dot(cx, cy, 3.2)
       + '</svg>';
   }
   var max = -Infinity, min = Infinity;
-  arr.forEach(function(v){ if(v > max) max = v; if(v < min) min = v; });
+  pts.forEach(function(p){ if(p.v > max) max = p.v; if(p.v < min) min = p.v; });
   if(max === min){ max += 1; min = Math.max(0, min - 1); }
-  var xy = arr.map(function(v, i){
-    var x = arr.length === 1 ? W / 2 : (i / (arr.length - 1)) * W;
-    var ratio = (v - min) / (max - min);
+  var xy = pts.map(function(p){
+    var x = xAt(p.i);
+    var ratio = (p.v - min) / (max - min);
     var y = H - PAD - ratio * (H - PAD * 2);
     return [x.toFixed(1), y.toFixed(1)];
   });
@@ -881,7 +885,7 @@ function trendSparkBal(vals){
     + '<path d="' + area + '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>'
     + '<polyline points="' + line + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'
     + ' stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>'
-    + '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.6" fill="currentColor"></circle>'
+    + dot(last[0], last[1], 2.6)
     + '</svg>';
 }
 

@@ -4557,17 +4557,21 @@ var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#
 var trendTimer = null;
 
 function trendSparkBal(vals){
-  var arr = [], carry = null;
-  for(var i = 0; i < vals.length; i++){
+  // \u70B9\u7684\u6A2A\u5750\u6807\u6309\u5B83\u5728\u5386\u53F2\u91CC\u7684\u771F\u5B9E\u4F4D\u7F6E\u7B97\uFF0C\u800C\u4E0D\u662F\u201C\u753B\u7684\u7B2C\u51E0\u4E2A\u70B9\u201D\u3002
+  // \u5426\u5219\u65B0\u589E\u8D26\u53F7\uFF08\u524D\u51E0\u5929\u6CA1\u6570\u636E\uFF09\u66F2\u7EBF\u4F1A\u4ECE\u6700\u5DE6\u8FB9\u753B\u8D77\uFF0C
+  // \u548C\u6A2A\u8F74\u65E5\u671F\u5BF9\u4E0D\u4E0A\uFF0C\u51E0\u5F20\u5361\u4E5F\u65E0\u6CD5\u6A2A\u5411\u6BD4\u8F83\u3002
+  var pts = [], carry = null, n = vals.length;
+  for(var i = 0; i < n; i++){
     var v = vals[i];
     v = (v === null || v === undefined) ? null : Number(v);
     if(v !== null && isFinite(v)){ carry = v; }
     else if(carry !== null){ v = carry; }
-    else { continue; }
-    arr.push(v);
+    else { continue; }   // \u8FD8\u6CA1\u6709\u4EFB\u4F55\u6570\u636E\uFF1A\u8FD9\u4E2A\u65E5\u671F\u5C31\u7559\u7A7A\uFF0C\u4F46\u4E0D\u538B\u7F29\u524D\u9762\u7684\u4F4D\u7F6E
+    pts.push({ i: i, v: v });
   }
-  if(arr.length < 1) return '';
+  if(!pts.length) return '';
   var W = 260, H = 50, PAD = 4;
+  function xAt(i){ return n <= 1 ? W / 2 : (i / (n - 1)) * W; }
   // \u56FE\u5F62\u7528 preserveAspectRatio="none" \u6A2A\u5411\u62C9\u6EE1\uFF0C\u6240\u4EE5 <circle> \u4F1A\u88AB\u62C9\u6210\u692D\u5706\u3002
   // \u6539\u7528\u96F6\u957F\u5EA6\u7EBF\u6BB5 + round \u7AEF\u5E3D\uFF0C\u5E76\u52A0 vector-effect="non-scaling-stroke"\uFF0C
   // \u5F84\u5411\u5C3A\u5BF8\u6309\u5C4F\u5E55\u50CF\u7D20\u8BA1\u7B97\uFF0C\u56E0\u6B64\u59CB\u7EC8\u662F\u6B63\u5706\u3002
@@ -4576,19 +4580,19 @@ function trendSparkBal(vals){
       + ' stroke="currentColor" stroke-width="' + (r * 2) + '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
   }
   // \u5355\u70B9\uFF1A\u4EC5\u753B\u4E00\u4E2A\u8D77\u59CB\u70B9\uFF0C\u63D0\u793A\u4ECE\u4ECA\u5929\u5F00\u59CB\u8BB0\u5F55
-  if(arr.length === 1){
-    var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
+  if(pts.length === 1){
+    var cx = xAt(pts[0].i).toFixed(1), cy = (H / 2).toFixed(1);
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
       + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
       + dot(cx, cy, 3.2)
       + '</svg>';
   }
   var max = -Infinity, min = Infinity;
-  arr.forEach(function(v){ if(v > max) max = v; if(v < min) min = v; });
+  pts.forEach(function(p){ if(p.v > max) max = p.v; if(p.v < min) min = p.v; });
   if(max === min){ max += 1; min = Math.max(0, min - 1); }
-  var xy = arr.map(function(v, i){
-    var x = arr.length === 1 ? W / 2 : (i / (arr.length - 1)) * W;
-    var ratio = (v - min) / (max - min);
+  var xy = pts.map(function(p){
+    var x = xAt(p.i);
+    var ratio = (p.v - min) / (max - min);
     var y = H - PAD - ratio * (H - PAD * 2);
     return [x.toFixed(1), y.toFixed(1)];
   });
@@ -4599,7 +4603,7 @@ function trendSparkBal(vals){
     + '<path d="' + area + '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>'
     + '<polyline points="' + line + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'
     + ' stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>'
-    + '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.6" fill="currentColor"></circle>'
+    + dot(last[0], last[1], 2.6)
     + '</svg>';
 }
 
