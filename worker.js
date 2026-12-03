@@ -465,6 +465,18 @@ var Trae = (() => {
     const scan = await env.TRAE_KV.list({ prefix: "acct:" }).catch(() => null);
     const keys = scan && scan.keys ? scan.keys : [];
     let changed = dirty;
+    // 索引里指向已经不存在的 acct: 键时，说明这个账号早被删掉或键丢了，
+    // 但索引没跟着更新；不清掉的话界面上会一直挂一行点不动的幽灵账号。
+    // 只在 list 明确完整时才剔除，避免读到半截列表就误删真实账号。
+    if (scan && keys.length && scan.list_complete !== false) {
+      const alive = new Set(keys.map((k) => String(k.name || "").replace(/^acct:/, "")));
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (!alive.has(list[i].id)) {
+          list.splice(i, 1);
+          changed = true;
+        }
+      }
+    }
     for (const k of keys) {
       const id = String(k.name || "").replace(/^acct:/, "");
       if (!id || have.has(id)) continue;
@@ -1466,6 +1478,18 @@ var WorkBuddy = (() => {
     const scan = await env.WB_KV.list({ prefix: "acct:" }).catch(() => null);
     const keys = scan && scan.keys ? scan.keys : [];
     let changed = dirty;
+    // 索引里指向已经不存在的 acct: 键时，说明这个账号早被删掉或键丢了，
+    // 但索引没跟着更新；不清掉的话界面上会一直挂一行点不动的幽灵账号。
+    // 只在 list 明确完整时才剔除，避免读到半截列表就误删真实账号。
+    if (scan && keys.length && scan.list_complete !== false) {
+      const alive = new Set(keys.map((k) => String(k.name || "").replace(/^acct:/, "")));
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (!alive.has(list[i].id)) {
+          list.splice(i, 1);
+          changed = true;
+        }
+      }
+    }
     for (const k of keys) {
       const id = String(k.name || "").replace(/^acct:/, "");
       if (!id || have.has(id)) continue;
