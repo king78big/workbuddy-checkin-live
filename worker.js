@@ -4590,8 +4590,6 @@ function renderTrend(d){
       }
     }
     if(!accs.length) return;
-    // \u5E73\u53F0\u5408\u8BA1\u771F\u5B9E\u5386\u53F2\uFF08bal \u5B57\u6BB5\u9010\u65E5\u8BB0\u5F55\uFF09\uFF0C\u4F5C\u4E3A\u8D26\u53F7\u5386\u53F2\u4E0D\u8DB3\u65F6\u7684\u8FC7\u6E21\u66F2\u7EBF
-    var pfVals = log.map(function(e){ return (e && typeof e.bal === 'number') ? e.bal : null; });
     accs.forEach(function(a){
       var id = String(a.id || '');
       var cur = (k === 'trae' ? a.credits : a.total);
@@ -4599,8 +4597,10 @@ function renderTrend(d){
       // \u6309\u8D26\u53F7 id \u4ECE\u6BCF\u5929\u7684 accs \u91CC\u53D6\u81EA\u5DF1\u7684\u4F59\u989D
       var own = [];
       var hit = 0;
+      var todayInLog = false;
       for(var i = 0; i < log.length; i++){
         var e = log[i];
+        if(e && String(e.d || '') === String(today || '')) todayInLog = true;
         var list = (e && e.accs && e.accs.length) ? e.accs : [];
         var m = null;
         for(var j = 0; j < list.length; j++){
@@ -4610,15 +4610,23 @@ function renderTrend(d){
         if(m && typeof m.bal === 'number'){ own.push(m.bal); hit++; }
         else own.push(null);
       }
-      if(cur !== null) own.push(cur);
-      var vals, sub;
+      // \u4ECA\u5929\u7684\u5FEB\u7167\u5DF2\u7ECF\u5728\u91CC\u9762\u4E86\uFF0C\u5C31\u7528\u5B9E\u65F6\u4F59\u989D\u66FF\u6362\u90A3\u4E00\u70B9\uFF08\u66F4\u65B0\uFF09\uFF0C
+      // \u4E0D\u80FD\u518D push \u4E00\u4E2A \u2014\u2014 \u5426\u5219\u540C\u4E00\u5929\u4F1A\u51FA\u73B0\u4E24\u4E2A\u70B9\uFF0C\u753B\u51FA\u6765\u7684\u201C\u8D77\u4F0F\u201D\u662F\u5047\u7684\u3002
+      if(cur !== null){
+        if(todayInLog && own.length){ own[own.length - 1] = cur; }
+        else { own.push(cur); }
+      }
+      // \u6309\u8D26\u53F7\u7684\u5386\u53F2\u4ECE 2026-12-03 \u624D\u5F00\u59CB\u8BB0\u5F55\uFF0C\u524D\u51E0\u5929\u53EA\u6709 1 \u4E2A\u70B9\u3002
+      // \u4E0D\u62FF\u5E73\u53F0\u5408\u8BA1\u51D1\u6570\uFF08\u90A3\u6837\u6BCF\u5F20\u5361\u90FD\u957F\u4E00\u6837\uFF0C\u770B\u7740\u50CF\u91CD\u590D\u7684\u5047\u56FE\uFF09\uFF0C
+      // \u6709\u51E0\u4E2A\u70B9\u753B\u51E0\u4E2A\u70B9\uFF0C\u5B57\u5E55\u5982\u5B9E\u8BF4\u660E\u3002
+      var vals = own;
+      var sub;
       if(hit >= 2){
-        vals = own;
         sub = '\u8FD1 ' + log.length + ' \u5929\u771F\u5B9E\u8D77\u4F0F';
+      } else if(hit === 1){
+        sub = '\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55 \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u7D2F\u79EF';
       } else {
-        vals = pfVals.slice();
-        if(state.balTotal && state.balTotal[k] !== null && state.balTotal[k] !== void 0) vals.push(state.balTotal[k]);
-        sub = '\u5E73\u53F0\u5408\u8BA1\u8D70\u52BF \xB7 \u8D26\u53F7\u660E\u7EC6\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55';
+        sub = '\u6570\u636E\u7D2F\u79EF\u4E2D \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u8BB0\u5F55';
       }
       var lastBal = null;
       for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== void 0){ lastBal = vals[q]; break; } }
@@ -5247,10 +5255,13 @@ var worker_default = {
       if (path === "/cron") {
         const c = requireCron(request, env);
         if (!c.ok) return c.res;
-        // 幂等短路：今天已完成就直接返回
+        // 幂等短路：今天已完成就跳过签到，但快照照写，保证曲线不断档
         if (env.KV) {
           const done = await env.KV.get("daydone:" + bjDateKey(Date.now())).catch(() => null);
-          if (done) return json({ at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"), daydone: true, skipped: true });
+          if (done) {
+            ctx.waitUntil(snapshotHistory(env).catch(() => null));
+            return json({ at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"), daydone: true, skipped: true });
+          }
         }
         const cronRun = await runAll(env, url.origin, false);
         ctx.waitUntil(snapshotHistory(env).catch(() => null));
@@ -5391,22 +5402,25 @@ var worker_default = {
       return json({ error: e.message || String(e) }, 500);
     }
   },
-  /** Cloudflare Cron Trigger：当天已全部签到则直接短路，不再跑签到也不再发通知 */
+  /** Cloudflare Cron Trigger：当天已全部签到则跳过签到，但快照照写 */
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
       (async () => {
         try {
-          // 幂等短路：今天已完成就直接返回，避免无谓的签到请求
+          // 幂等短路：今天已完成就不再跑签到（避免无谓的上游请求），
+          // 但快照必须照写 —— 否则曲线会断档，历史积累不起来。
+          let alreadyDone = false;
           if (env.KV) {
             const done = await env.KV.get("daydone:" + bjDateKey(Date.now())).catch(() => null);
-            if (done) {
-              console.log("cron skipped: today already done");
-              return;
-            }
+            alreadyDone = !!done;
           }
-          const cronResult = await runAll(env, "https://cron.internal", false);
+          if (alreadyDone) {
+            console.log("cron: today already done, snapshot only");
+          } else {
+            const cronResult = await runAll(env, "https://cron.internal", false);
+            console.log("cron done:", JSON.stringify({ at: cronResult && cronResult.at, notifyError: cronResult && cronResult.notifyError || null }));
+          }
           await snapshotHistory(env);
-          console.log("cron done:", JSON.stringify({ at: cronResult && cronResult.at, notifyError: cronResult && cronResult.notifyError || null }));
         } catch (err) {
           console.log("cron failed:", String(err && err.message || err));
         }

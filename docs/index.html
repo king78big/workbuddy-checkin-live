@@ -848,8 +848,16 @@ function trendSparkBal(vals){
     else { continue; }
     arr.push(v);
   }
-  if(arr.length < 2) return '';
+  if(arr.length < 1) return '';
   var W = 260, H = 50, PAD = 4;
+  // 单点：仅画一个起始点，提示从今天开始记录
+  if(arr.length === 1){
+    var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
+      + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
+      + '<circle cx="' + cx + '" cy="' + cy + '" r="3.2" fill="currentColor"></circle>'
+      + '</svg>';
+  }
   var max = -Infinity, min = Infinity;
   arr.forEach(function(v){ if(v > max) max = v; if(v < min) min = v; });
   if(max === min){ max += 1; min = Math.max(0, min - 1); }
@@ -901,8 +909,6 @@ function renderTrend(d){
       }
     }
     if(!accs.length) return;
-    // 平台合计真实历史（bal 字段逐日记录），作为账号历史不足时的过渡曲线
-    var pfVals = log.map(function(e){ return (e && typeof e.bal === 'number') ? e.bal : null; });
     accs.forEach(function(a){
       var id = String(a.id || '');
       var cur = (k === 'trae' ? a.credits : a.total);
@@ -910,8 +916,10 @@ function renderTrend(d){
       // 按账号 id 从每天的 accs 里取自己的余额
       var own = [];
       var hit = 0;
+      var todayInLog = false;
       for(var i = 0; i < log.length; i++){
         var e = log[i];
+        if(e && String(e.d || '') === String(today || '')) todayInLog = true;
         var list = (e && e.accs && e.accs.length) ? e.accs : [];
         var m = null;
         for(var j = 0; j < list.length; j++){
@@ -921,15 +929,23 @@ function renderTrend(d){
         if(m && typeof m.bal === 'number'){ own.push(m.bal); hit++; }
         else own.push(null);
       }
-      if(cur !== null) own.push(cur);
-      var vals, sub;
+      // 今天的快照已经在里面了，就用实时余额替换那一点（更新），
+      // 不能再 push 一个 —— 否则同一天会出现两个点，画出来的"起伏"是假的。
+      if(cur !== null){
+        if(todayInLog && own.length){ own[own.length - 1] = cur; }
+        else { own.push(cur); }
+      }
+      // 按账号的历史从 2026-12-03 才开始记录，前几天只有 1 个点。
+      // 不拿平台合计凑数（那样每张卡都长一样，看着像重复的假图），
+      // 有几个点画几个点，字幕如实说明。
+      var vals = own;
+      var sub;
       if(hit >= 2){
-        vals = own;
         sub = '近 ' + log.length + ' 天真实起伏';
+      } else if(hit === 1){
+        sub = '从今天起记录 · 每日签到后自动累积';
       } else {
-        vals = pfVals.slice();
-        if(state.balTotal && state.balTotal[k] !== null && state.balTotal[k] !== void 0) vals.push(state.balTotal[k]);
-        sub = '平台合计走势 · 账号明细从今天起记录';
+        sub = '数据累积中 · 每日签到后自动记录';
       }
       var lastBal = null;
       for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== void 0){ lastBal = vals[q]; break; } }
