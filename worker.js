@@ -4550,7 +4550,7 @@ function runAll(){
     .then(function(){ btn.disabled = false; btn.textContent = '\u5168\u90E8\u7B7E\u5230'; });
 }
 
-/* ---------------- \u6536\u76CA\u8D8B\u52BF ---------------- */
+/* ---------------- \u5269\u4F59\u79EF\u5206\u8D8B\u52BF ---------------- */
 
 var TREND_LABEL = { trae:'Trae', wb:'WorkBuddy' };
 var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#ff7a59','#4ecdc4'];
