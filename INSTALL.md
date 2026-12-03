@@ -13,7 +13,7 @@
 ## 前置准备
 
 - 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
-- 你想托管的那几个平台的登录方式（Trae 用抖音、WorkBuddy 用微信）
+- 你想托管的那几个平台的登录方式（Trae 用抖音、WorkBuddy 用微信；WorkBuddy 也可以改用令牌登录，见下文「不想扫码时用令牌登录」）
 - 一个密码管理器：`MASTER_KEY` 与 `ADMIN_TOKEN` 丢了都只能重置，没有找回途径
 - 一键部署需要浏览器登录 Cloudflare；方式一需要能装 `wrangler`；方式二需要 Node.js
 
@@ -124,6 +124,26 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 
 > 官方登录页禁止被内嵌，所以开的是新窗口。
 
+### WorkBuddy（不想扫码时用令牌登录）
+
+扫码要动手机、二维码还有 5–6 分钟时限；批量导入或手机不在手边时，改用 WorkBuddy 面板右侧那张「**令牌登录 · WorkBuddy**」卡片。
+
+1. 先在官网登录（国内版 `copilot.tencent.com`，国际版 `www.workbuddy.ai`），拿到 `access_token` / `refresh_token`。
+2. 把 token 的 JSON 整段粘进卡片里的文本框。
+3. 点「导入账号」，等状态提示逐个报结果（`✅ 新增` / `✅ 已更新` / `❌ 原因`）。
+
+支持的粘法：
+
+- 单个对象：`{"access_token":"...","refresh_token":"..."}`
+- 对象数组：`[{...},{...}]`，一次导入多个账号
+- Chrome 扩展导出的整段 `auth_raw` 原样 JSON（含 `auth.auth` / `account` 嵌套）
+- 不是合法 JSON 也行，会按换行 / 逗号 / 分号切开逐段尝试
+- 只有 `access_token`、没有 `refresh_token` 也能录入
+
+导入成功后会自动清掉余额缓存并刷新列表和趋势图，不用手动刷新页面。
+
+> 有 `refresh_token` 的账号是 refresh 模式，Worker 会自己续期；只有 `access_token` 的是 token 模式，过期后要重新粘一次。想长期完全免维护，还是用扫码。
+
 ---
 
 ## 配置通知（可选但强烈建议）
@@ -165,6 +185,16 @@ curl -H "X-Admin-Token: <密码>" "https://<域名>/api/history?days=7"
 
 **最后一步验证定时真的会发**：等一次 Cron 到点，看手机有没有响，或查 `/api/history` 里 `notify.ts` 的时间戳变没变。
 
+如果走的是令牌登录，也可以直接用接口确认粘的 token 能不能用：
+
+```bash
+curl -X POST -H "X-Admin-Token: <密码>" -H "Content-Type: application/json" \
+  -d '{"text":"{\"access_token\":\"...\",\"refresh_token\":\"...\"}"}' \
+  https://<域名>/wb/api/login/token
+```
+
+返回 `{ok, imported, total, results}`，`results` 里每个账号都带 `ok` / `msg` / `label` / `region` / `dup`。
+
 ---
 
 ## 升级与回滚
@@ -192,6 +222,8 @@ node wb_deploy.mjs   # 记得先设好环境变量
 
 > `worker.js` 是打包产物，「升级」就是直接替换这个文件后重新部署，不需要任何构建或补丁步骤。
 
+> 当前文档对应 **v3.0.1**（`package.json` 的 `version` 与页面里的 `BUILD` 常量都是 `3.0.1`）。从 v2.0.0 升上来只需替换 `worker.js` 重新部署，`KV` 结构和已有的 `MASTER_KEY` 都不用动，账号也不用重新登录；新增的 WorkBuddy 令牌登录是纯增量功能。
+
 ---
 
 ## 装错了怎么查
@@ -200,6 +232,8 @@ node wb_deploy.mjs   # 记得先设好环境变量
 | --- | --- | --- |
 | 打开页面提示「未绑定 KV」 | 没加 `KV` binding，或变量名拼错 | Settings → Variables and Secrets 检查，变量名必须正好是 `KV` |
 | 账号全部「令牌失效」 | `MASTER_KEY` 被改过 | 删掉账号重新扫码；确认 `MASTER_KEY` 没被换 |
+| 令牌登录提示「没解析出账号」 | 粘的内容里没有 `access_token`，或字段名不对 | 确认 JSON 里有 `access_token`，字段名不要改；实在不行按换行一行一个粘 |
+| 令牌登录报「access_token 已过期且 refresh_token 不可用」 | 只粘了过期的 `access_token` | 重新登录官网取新的，或改用扫码 |
 | 定时跑完没收到通知 | 通知没配 / QQ 配额用完 / 平台接口挂了 | 页面上看「通知 HH:MM 失败」，有就是发出去了被拒收 |
 | 余额显示 `—` | 该平台接口这次失败了 | 点右上角时间强制刷新；还不行看 `/<平台>/api/probe` 的原始返回 |
 | 页面能开但签到全失败 | 平台改了接口 | 用 `/trae/api/probe`、`/wb/api/probe` 看上游返回什么 |

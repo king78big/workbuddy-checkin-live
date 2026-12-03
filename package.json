@@ -1,6 +1,6 @@
 {
   "name": "workbuddy-checkin",
-  "version": "2.0.0",
+  "version": "3.0.1",
   "private": true,
   "type": "module",
   "description": "Trae + WorkBuddy 每日签到（Cloudflare Worker + KV + Cron）",

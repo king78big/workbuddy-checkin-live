@@ -58,6 +58,12 @@
        text-transform:uppercase;color:var(--dim);margin-bottom:9px}
   .field{display:flex;gap:10px}
   .field input{flex:1;min-width:0}
+  .tokarea{width:100%;box-sizing:border-box;min-height:112px;max-height:280px;resize:vertical;
+    padding:11px 12px;margin-top:10px;border-radius:10px;border:1px solid var(--line);
+    background:var(--idle-bg);color:var(--txt);font-family:var(--mono);font-size:11.5px;line-height:1.55;
+    outline:none;transition:border-color .15s,box-shadow .15s}
+  .tokarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+  #wbTokStatus{white-space:pre-line;line-height:1.6}
 
   input{font:inherit;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;
         background:var(--surface);color:var(--txt);outline:none;transition:border-color .18s,box-shadow .18s;width:100%}
@@ -324,8 +330,7 @@
     .bal-row{grid-template-columns:58px minmax(0,1fr) 96px 58px;gap:6px;font-size:12.5px}
     .bal-rt{font-size:13.5px}
   }
-  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
-  @media (max-width:840px){.trend-grid{grid-template-columns:1fr}}
+  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
   .tcell{border:1px solid var(--line);border-radius:14px;padding:14px 15px;background:var(--surface-2);min-width:0}
   .tcell .th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
   .tcell .tn{font-weight:700;font-size:13px;letter-spacing:-.01em;color:var(--txt)}
@@ -341,6 +346,16 @@
          font-size:10px;background:var(--ok-bg);color:var(--ok);white-space:nowrap}
   .tpill.idle{background:var(--idle-bg);color:var(--dim)}
   .tempty{padding:18px;text-align:center;color:var(--dim);font-size:12.5px}
+  .tcell.acc .th{justify-content:flex-start;gap:8px}
+  .tcell.acc .tpf{font-size:9.5px;font-weight:700;letter-spacing:.05em;padding:1px 7px;border-radius:6px;
+    background:var(--idle-bg);color:currentColor;flex:0 0 auto}
+  .tcell.acc .tname{font-size:12.5px;font-weight:600;color:var(--txt);letter-spacing:-.01em;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tcell.acc .tv{font-size:20px}
+  .tcell.acc .tsub{font-size:10px}
+  .tcell .taccs{display:flex;flex-direction:column;gap:3px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+  .tcell .tacct{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--dim)}
+  .tcell .tacct b{color:var(--txt);font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
 
 </style>
 </head>
@@ -401,7 +416,7 @@
 
     <section class="card trend">
       <div class="card-head">
-        <h2>收益趋势</h2>
+        <h2>剩余积分趋势</h2>
         <span class="meta" id="trendMeta">—</span>
       </div>
       <div class="trend-grid" id="trendGrid"><div class="tempty">加载中…</div></div>
@@ -467,6 +482,15 @@
             </div>
             <div class="hint" id="wbQrStatus">国内版走 copilot.tencent.com，用微信扫码；国际版走 www.workbuddy.ai，用该站点账号登录。登录完成账号会自动保存。</div>
             <div class="hint">二维码由官方登录页渲染，本服务不接触你的登录凭据。</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>令牌登录 · WorkBuddy</h2></div>
+            <div class="hint">把官网登录后的 access_token / refresh_token JSON 粘在这里，支持一次粘多个账号。格式：{"access_token":"...","refresh_token":"..."}，也接受整段 auth_raw 原样 JSON。</div>
+            <textarea id="wbTokText" class="tokarea" spellcheck="false" placeholder="{&#10;  &quot;access_token&quot;: &quot;eyJhbGciOi...&quot;,&#10;  &quot;refresh_token&quot;: &quot;...&quot;&#10;}"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button class="pri" id="wbTokSave">导入账号</button>
+            </div>
+            <div class="hint" id="wbTokStatus">✅ 有 refresh_token 时可以自动续期；只有 access_token 时也能录入，但到期后需要重新粘贴。</div>
           </div>
         </div>
       </div>
@@ -811,30 +835,33 @@ function runAll(){
 /* ---------------- 收益趋势 ---------------- */
 
 var TREND_LABEL = { trae:'Trae', wb:'WorkBuddy' };
-var TREND_COLOR = { trae:'#2fd07e', wb:'#5b9cff' };
+var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#ff7a59','#4ecdc4'];
 var trendTimer = null;
 
-function trendStreak(log){
-  var n = 0;
-  for(var i = log.length - 1; i >= 0; i--){
-    if((Number(log[i].gain) || 0) > 0) n++; else break;
+function trendSparkBal(vals){
+  var arr = [], carry = null;
+  for(var i = 0; i < vals.length; i++){
+    var v = vals[i];
+    v = (v === null || v === undefined) ? null : Number(v);
+    if(v !== null && isFinite(v)){ carry = v; }
+    else if(carry !== null){ v = carry; }
+    else { continue; }
+    arr.push(v);
   }
-  return n;
-}
-
-function trendSpark(log){
-  if(!log.length) return '';
+  if(arr.length < 2) return '';
   var W = 260, H = 50, PAD = 4;
-  var max = 1;
-  log.forEach(function(e){ var g = Number(e.gain) || 0; if(g > max) max = g; });
-  var pts = log.map(function(e, i){
-    var x = log.length === 1 ? W / 2 : (i / (log.length - 1)) * W;
-    var y = H - PAD - ((Number(e.gain) || 0) / max) * (H - PAD * 2);
+  var max = -Infinity, min = Infinity;
+  arr.forEach(function(v){ if(v > max) max = v; if(v < min) min = v; });
+  if(max === min){ max += 1; min = Math.max(0, min - 1); }
+  var xy = arr.map(function(v, i){
+    var x = arr.length === 1 ? W / 2 : (i / (arr.length - 1)) * W;
+    var ratio = (v - min) / (max - min);
+    var y = H - PAD - ratio * (H - PAD * 2);
     return [x.toFixed(1), y.toFixed(1)];
   });
-  var line = pts.map(function(p){ return p[0] + ',' + p[1]; }).join(' ');
-  var area = 'M' + pts[0][0] + ',' + (H - PAD) + ' L' + line + ' L' + pts[pts.length - 1][0] + ',' + (H - PAD) + ' Z';
-  var last = pts[pts.length - 1];
+  var line = xy.map(function(p){ return p[0] + ',' + p[1]; }).join(' ');
+  var area = 'M' + xy[0][0] + ',' + (H - PAD) + ' L' + line + ' L' + xy[xy.length - 1][0] + ',' + (H - PAD) + ' Z';
+  var last = xy[xy.length - 1];
   return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
     + '<path d="' + area + '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>'
     + '<polyline points="' + line + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'
@@ -848,42 +875,39 @@ function renderTrend(d){
   if(!grid) return;
   var series = (d && d.series) || {};
   var today = (d && d.today) || '';
-  var hasAny = ['trae','wb'].some(function(k){ return ((series[k]) || []).length > 0; });
-  var hasBal = !!(state.bal && ['trae','wb'].some(function(k){ return state.bal[k] !== null && state.bal[k] !== undefined; }));
-  if(!hasAny && !hasBal){
-    grid.innerHTML = '<div class="tempty">暂无历史数据：下一轮签到跑完后会自动生成</div>';
-    if($('#trendMeta')) $('#trendMeta').textContent = '—';
-    return;
-  }
+  // 历史只按平台记录了总余额 bal（逐日有真实起伏），按账号的逐日数据过去 7 天不存在；曲线改用平台总余额真实走势，卡内列出各账号当前余额
   var html = '';
+  var ci = 0;
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
-    var now = null;
-    for(var i = log.length - 1; i >= 0; i--){ if(log[i].d === today){ now = log[i]; break; } }
-    var sum = 0, balHist = null;
-    log.forEach(function(e){
-      sum += Number(e.gain) || 0;
-      if(e.bal !== null && e.bal !== undefined && isFinite(Number(e.bal))) balHist = Number(e.bal);
+    var accs = (state.data[k] && state.data[k].accounts) || [];
+    if(!log.length && !accs.length) return;
+    if(!log.length){
+      html += '<div class="tcell"><div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span></div>'
+        + '<div class="tempty">暂无历史数据：下一轮签到后自动生成</div></div>';
+      return;
+    }
+    var vals = log.map(function(e){ return (e && typeof e.bal === 'number' && e.bal !== null) ? e.bal : null; });
+    var liveTotal = state.balTotal && state.balTotal[k];
+    if(liveTotal !== null && liveTotal !== void 0) vals.push(liveTotal);
+    var lastBal = null;
+    for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== undefined){ lastBal = vals[q]; break; } }
+    var accHtml = '';
+    accs.forEach(function(a){
+      var v = (k === 'trae' ? a.credits : a.total);
+      accHtml += '<span class="tacct">' + esc(a.label || a.id || '') + ' <b>' + (v === null || v === void 0 ? '—' : balNum(v)) + '</b></span>';
     });
-    var live = (state.bal && state.bal[k] !== null && state.bal[k] !== undefined) ? state.bal[k] : null;
-    var balVal = live !== null ? live : balHist;
-    var balLabel = '剩余积分';
-    var g = now ? (Number(now.gain) || 0) : null;
-    var pill = now
-      ? (g > 0 ? '<span class="tpill">今日 +' + g + '</span>' : '<span class="tpill idle">今日 0</span>')
-      : '<span class="tpill idle">今日未跑</span>';
-    var fails = now ? (Number(now.f) || 0) : 0;
-    var streak = Math.max(Number(now && now.k) || 0, trendStreak(log));
-    html += '<div class="tcell" style="color:' + (TREND_COLOR[k] || 'var(--pri)') + '">'
-      + '<div class="th"><span class="tn">' + (TREND_LABEL[k] || k) + '</span>' + pill + '</div>'
-      + '<div class="tv">' + (balVal == null ? '—' : balVal) + '<span class="u">' + balLabel + '</span></div>'
-      + '<div class="tsub">近 ' + log.length + ' 天到账 +' + (Math.round(sum * 100) / 100)
-      + ' · 连签 ' + streak + ' 天'
-      + (fails ? ' · 异常 ' + fails : '') + '</div>'
-      + trendSpark(log)
-      + (log.length > 1 ? '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + String(log[log.length - 1].d).slice(5) + '</span></div>' : '')
+    var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+    html += '<div class="tcell acc" style="color:' + color + '">'
+      + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">平台剩余积分</span></div>'
+      + '<div class="tv">' + (lastBal == null ? '—' : balNum(lastBal)) + '<span class="u">剩余积分</span></div>'
+      + '<div class="tsub">近 ' + log.length + ' 天真实起伏</div>'
+      + trendSparkBal(vals)
+      + '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+      + (accHtml ? '<div class="taccs">' + accHtml + '</div>' : '')
       + '</div>';
   });
+  if(!html) html = '<div class="tempty">暂无账号：先在两个平台添加账号</div>';
   grid.innerHTML = html;
   if($('#trendMeta')){
     var n = Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
@@ -918,7 +942,7 @@ function balExpText(r){
   if(typeof r.days === 'number'){
     if(r.days < 0) return ['已过期', ' bad'];
     if(r.days > 365) return ['长期', ''];
-    return ['剩 ' + r.days + ' 天', r.days <= 7 ? ' warn' : ''];
+    return ['剩 ' + r.days + ' 天', r.days <= 15 ? ' warn' : ''];
   }
   if(r.expireAt) return [String(r.expireAt).slice(5,10) + ' 到期', ''];
   return ['—', ''];
@@ -930,9 +954,9 @@ function balToggle(el){
 }
 
 /* ---------------- 绉垎鍒版湡鎻愰啋锛堟寜鍖呭垪鍑猴級 ---------------- */
-var EXPIRY_DAYS_UI = 7;
+var EXPIRY_DAYS_UI = 15;
 var EXPIRY_URGENT_DAYS = 3;
-var EXPIRY_SOON_DAYS = 7;
+var EXPIRY_SOON_DAYS = 15;
 
 function fmtMdLocal(ts){
   if(!ts) return "";
@@ -1037,6 +1061,10 @@ function renderBal(d){
   var top = $('#balTop'), list = $('#balList');
   if(!top || !list) return;
   var pf = (d && d.platforms) || {};
+  state.balTotal = {
+    trae: (pf.trae && typeof pf.trae.total === 'number') ? pf.trae.total : null,
+    wb: (pf.wb && typeof pf.wb.total === 'number') ? pf.wb.total : null
+  };
   var topHtml = '', rows = [];
   ['trae','wb'].forEach(function(k){
     var p = pf[k] || {};
@@ -1084,7 +1112,7 @@ function loadBal(force){
 
 function loadTrend(){
   if(!state.tok) return;
-  return api('/api/history?days=30')
+  return api('/api/history?days=7')
     .then(function(d){ renderTrend(d); })
     .catch(function(){});
 }
@@ -1234,6 +1262,38 @@ function bindWbAdd(sel, region, regionName, winName){
 
 bindWbAdd('#wbQr', 'cn', '国内版', 'wb-login-cn');
 bindWbAdd('#wbQrIntl', 'intl', '国际版', 'wb-login-intl');
+
+/* ---------------- WorkBuddy 令牌登录（粘贴 token） ---------------- */
+function wbTokStatus(msg, isErr){
+  var el = $('#wbTokStatus');
+  el.textContent = msg || '';
+  el.style.color = isErr ? 'var(--bad)' : '';
+}
+$('#wbTokSave').onclick = function(){
+  var txt = $('#wbTokText').value.trim();
+  if(!txt){ wbTokStatus('内容为空，先把 token JSON 粘进去', true); return; }
+  var btn = this;
+  var old = btn.textContent;
+  btn.disabled = true; btn.textContent = '导入中…';
+  wbTokStatus('正在验证令牌…');
+  api('/wb/api/login/token', { method:'POST', body: JSON.stringify({ text: txt }) })
+    .then(function(d){
+      var lines = [];
+      (d.results || []).forEach(function(r){
+        var nm = r.label || r.nickname || (r.uid ? r.uid.slice(0,8) : '未命名');
+        if(r.ok) lines.push('✅ ' + nm + (r.dup ? '（已更新）' : '（新增）'));
+        else lines.push('❌ ' + nm + '：' + (r.msg || '不可用'));
+      });
+      var head = '导入 ' + (d.imported || 0) + ' 个，失败 ' + ((d.total || 0) - (d.imported || 0)) + ' 个';
+      wbTokStatus(head + '\n' + lines.join('\n'), !d.imported);
+      if(d.imported){
+        $('#wbTokText').value = '';
+        load('wb'); scheduleTrend();
+      }
+    })
+    .catch(function(e){ wbTokStatus(String(e.message || e), true); })
+    .then(function(){ btn.disabled = false; btn.textContent = old; });
+};
 
 $('#loginbtn').onclick = function(){ login($('#pwd').value); };
 $('#pwd').onkeydown = function(e){ if(e.key === 'Enter') login($('#pwd').value); };
@@ -1504,12 +1564,12 @@ if(saved) login(saved);
       hist: null,
       lastNotify: { ts: Date.now(), ok: true, skipped: false }
     };
-    db.hist = buildHist();
+    db.hist = buildHist(db);
     return db;
   }
 
   /* 21 天历史：确定性生成，保证每次打开看起来一致 */
-  function buildHist(){
+  function buildHist(db){
     var out = { trae:[], wb:[] };
     var conf = {
       trae: { base:1010, rate:0.62, gain:[100,140], failEvery:9 },
@@ -1522,6 +1582,11 @@ if(saved) login(saved);
     }
     ['trae','wb'].forEach(function(k){
       var c = conf[k], bal = c.base, streak = 0;
+      // 每个账号一条独立余额曲线，起点取账号当前 remain 的约七成
+      var accs = (db.accounts[k] || []).map(function(a){
+        return { id:String(a.id||''), label:String(a.label||a.id||''),
+          bal: Math.round(((Number(a.remain) || 0) * 0.7) * 100) / 100 };
+      });
       for(var i = 20; i >= 0; i--){
         var d = bjDate(-i);
         var failed = (i !== 0) && (i % c.failEvery === 0);
@@ -1533,7 +1598,16 @@ if(saved) login(saved);
         } else {
           streak = 0;
         }
-        out[k].push({ d: d, gain: gain, bal: bal, f: failed ? 1 : 0, k: streak });
+        var rowAccs = accs.map(function(ac, j){
+          var g = failed ? 0 : Math.round(gain / Math.max(1, accs.length) + (j - (accs.length - 1) / 2) * 8);
+          ac.bal = Math.round((ac.bal + g) * 100) / 100;
+          if(i === 0){
+            var orig = (db.accounts[k] || []).filter(function(x){ return String(x.id) === ac.id; })[0];
+            if(orig) ac.bal = Number(orig.remain) || 0;
+          }
+          return { id: ac.id, label: ac.label, bal: ac.bal };
+        });
+        out[k].push({ d: d, gain: gain, bal: bal, accs: rowAccs, f: failed ? 1 : 0, k: streak });
       }
     });
     return out;
@@ -1564,7 +1638,7 @@ if(saved) login(saved);
     var arr = db.hist[k] || [];
     var today = bjDate(0);
     for(var i = arr.length - 1; i >= 0; i--) if(arr[i].d === today) return arr[i];
-    var row = { d: today, gain: 0, bal: 0, f: 0, k: 0 };
+    var row = { d: today, gain: 0, bal: 0, accs: [], f: 0, k: 0 };
     arr.push(row);
     return row;
   }
@@ -1620,6 +1694,7 @@ if(saved) login(saved);
           };
         });
         rows.push({
+          id: String(a.id || ''),
           label: a.label,
           remain: remain,
           days: (typeof a.days === 'number' ? a.days : null),
@@ -1671,6 +1746,12 @@ if(saved) login(saved);
       row.gain = Math.round((Number(row.gain) || 0) + gain) * 100 / 100;
       row.bal = (k === 'trae') ? a.credits : a.total;
       row.k = (Number(row.k) || 0) + 1;
+      var cur = (k === 'trae') ? a.credits : a.total;
+      row.accs = row.accs || [];
+      var found = null;
+      for(var z = 0; z < row.accs.length; z++) if(String(row.accs[z].id) === String(a.id)){ found = row.accs[z]; break; }
+      if(found){ found.bal = cur; }
+      else { row.accs.push({ id: String(a.id || ''), label: a.label, bal: cur }); }
     });
     return { results: results };
   }
@@ -1790,6 +1871,61 @@ if(saved) login(saved);
 
     if(p === '/wb/api/login/start') return { state: 'demo-' + Date.now(), authUrl: 'about:blank' };
     if(p === '/wb/api/login/poll')  return { status: 'pending' };
+
+    if(p === '/wb/api/login/token'){
+      var txt = String((body && body.text) || '').trim();
+      var list = [];
+      try {
+        var j = JSON.parse(txt);
+        list = Array.isArray(j) ? j : [j];
+      } catch(e){
+        list = txt.split(/[\r\n,;]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+      }
+      var results = [], added = 0;
+      list.forEach(function(r){
+        var auth = (r && r.auth_raw && r.auth_raw.auth) || (r && r.auth) || (r && typeof r === 'object' ? r : {});
+        var accInfo = (r && r.auth_raw && r.auth_raw.account) || (r && r.account) || (r && typeof r === 'object' ? r : {});
+        var at = String(auth.access_token || auth.accessToken || (typeof r === 'string' ? r : '') || (r && r.token) || '').trim();
+        var rt = String(auth.refresh_token || auth.refreshToken || (r && r.refresh_token) || (r && r.refreshToken) || '').trim();
+        var uid = String(accInfo.uid || (r && r.uid) || '').trim();
+        var nick = String(accInfo.nickname || (r && r.nickname) || '').trim();
+        if(!at && !rt){
+          results.push({ ok:false, uid:uid, nickname:nick, msg:'没找到 access_token / refresh_token' });
+          return;
+        }
+        if(at && at.length < 20){
+          results.push({ ok:false, uid:uid, nickname:nick, msg:'access_token 太短，像是粘贴不完整' });
+          return;
+        }
+        var dup = (db.accounts.wb || []).filter(function(x){
+          return (uid && x.uid === uid) || (at && x.tokenTail === at.slice(-24)) || (rt && x.refreshTail === rt.slice(-24));
+        })[0];
+        var label = nick || ('令牌-' + (uid ? uid.slice(0,6) : Math.random().toString(36).slice(2,7)));
+        if(dup){
+          dup.label = label; dup.uid = uid; dup.authMode = rt ? 'refresh' : 'token';
+          dup.tokenTail = at ? at.slice(-24) : dup.tokenTail;
+          dup.refreshTail = rt ? rt.slice(-24) : dup.refreshTail;
+          results.push({ ok:true, dup:true, id:dup.id, label:label, uid:uid, nickname:nick, region:'cn' });
+          added++;
+          return;
+        }
+        var id = 'w-demo-' + Math.random().toString(36).slice(2,8);
+        db.accounts.wb = db.accounts.wb || [];
+        db.accounts.wb.push({
+          id: id, label: label, region: 'cn', uid: uid,
+          lastState: 'idle', lastMsg: '等待签到',
+          streak: 0, total: 0, remain: 0, days: 30,
+          packs: [ { name:'令牌账号积分包', left:0, days:30 } ],
+          authMode: rt ? 'refresh' : 'token',
+          tokenTail: at ? at.slice(-24) : '',
+          refreshTail: rt ? rt.slice(-24) : ''
+        });
+        results.push({ ok:true, dup:false, id:id, label:label, uid:uid, nickname:nick, region:'cn' });
+        added++;
+      });
+      save(db);
+      return { ok:true, imported:added, total:results.length, results:results };
+    }
 
     return { __status: 404, error: '演示模式没有这个接口：' + p };
   }

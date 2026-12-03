@@ -441,12 +441,30 @@ var Trae = (() => {
   const INDEX_KEY = "index:accounts";
   async function listAccounts(env) {
     const raw = await env.TRAE_KV.get(INDEX_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return [];
-    const have = new Set(list.map((x) => x && x.id).filter(Boolean));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    // 索引去重：历史版本曾因「先写 acct: 再列索引」写进重复项，这里按 id 收敛，
+    // 否则界面上同一个账号会显示两行、计数翻倍。
+    const seen = new Set();
+    const list = [];
+    let dirty = false;
+    for (const x of parsed) {
+      const id = x && x.id;
+      if (!id) {
+        dirty = true;
+        continue;
+      }
+      if (seen.has(id)) {
+        dirty = true;
+        continue;
+      }
+      seen.add(id);
+      list.push(x);
+    }
+    const have = seen;
     const scan = await env.TRAE_KV.list({ prefix: "acct:" }).catch(() => null);
     const keys = scan && scan.keys ? scan.keys : [];
-    let changed = false;
+    let changed = dirty;
     for (const k of keys) {
       const id = String(k.name || "").replace(/^acct:/, "");
       if (!id || have.has(id)) continue;
@@ -1425,12 +1443,26 @@ var WorkBuddy = (() => {
   const INDEX_KEY = "index:accounts";
   async function listAccounts(env) {
     const raw = await env.WB_KV.get(INDEX_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(list)) return [];
-    const have = new Set(list.map((x) => x && x.id).filter(Boolean));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    // 索引去重：历史版本曾因「先写 acct: 再列索引」写进重复项，这里按 id 收敛，
+    // 否则界面上同一个账号会显示两行、计数翻倍。
+    const seen = new Set();
+    const list = [];
+    let dirty = false;
+    for (const x of parsed) {
+      const id = x && x.id;
+      if (!id || seen.has(id)) {
+        dirty = true;
+        continue;
+      }
+      seen.add(id);
+      list.push(x);
+    }
+    const have = seen;
     const scan = await env.WB_KV.list({ prefix: "acct:" }).catch(() => null);
     const keys = scan && scan.keys ? scan.keys : [];
-    let changed = false;
+    let changed = dirty;
     for (const k of keys) {
       const id = String(k.name || "").replace(/^acct:/, "");
       if (!id || have.has(id)) continue;
@@ -1523,6 +1555,53 @@ var WorkBuddy = (() => {
   }
   __name(refreshTokens, "refreshTokens");
   __name2(refreshTokens, "refreshTokens");
+  /** 从 JWT 读 exp（秒级时间戳），读不出返回 0 */
+  function jwtExpSec(token) {
+    try {
+      const p = String(token || "").split(".");
+      if (p.length !== 3) return 0;
+      const b = p[1].replace(/-/g, "+").replace(/_/g, "/");
+      const json3 = JSON.parse(atob(b + "=".repeat((4 - b.length % 4) % 4)));
+      return Number(json3 && json3.exp) || 0;
+    } catch {
+      return 0;
+    }
+  }
+  __name(jwtExpSec, "jwtExpSec");
+  __name2(jwtExpSec, "jwtExpSec");
+  /**
+   * 取一个可用的 access token。
+   * - 默认（authMode=refresh）：拿 refreshToken 去换新的，行为与以前一致。
+   * - token 模式（直接粘贴 access_token 录入）：先用未过期的缓存 token，
+   *   过期了再用 refresh 换；两条都不行才抛 fatal。
+   */
+  async function ensureAccessToken(env, acct, region) {
+    const now = Math.floor(Date.now() / 1e3);
+    const cached = String(acct.accessToken || "");
+    // 以 JWT 里的 exp 为准。服务端 expiresIn 是 exp-iat（iat 比 now 早 8 小时），
+    // 用 now+expiresIn 会比真实过期时间晚 8 小时，拿它判断会放过已死的 token。
+    const exp = jwtExpSec(cached) || Number(acct.accessExp) || 0;
+    if (acct.authMode === "token" && cached && exp && exp - 120 > now) {
+      return { accessToken: cached, refreshToken: acct.refreshToken || "", expiresIn: exp - now, fromCache: true };
+    }
+    let lastErr = null;
+    if (acct.refreshToken) {
+      try {
+        const t = await refreshTokens(acct.refreshToken, region);
+        return { ...t, fromCache: false };
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (cached && exp && exp > now) {
+      return { accessToken: cached, refreshToken: acct.refreshToken || "", expiresIn: exp - now, fromCache: true };
+    }
+    const err = lastErr || new Error("refreshToken \u4E0E access_token \u5747\u4E0D\u53EF\u7528");
+    err.fatal = true;
+    throw err;
+  }
+  __name(ensureAccessToken, "ensureAccessToken");
+  __name2(ensureAccessToken, "ensureAccessToken");
   async function requestLoginState(region = "cn") {
     const rg = regionOf(region);
     const { status, json: json3 } = await wbFetch("/v2/plugin/auth/state?platform=workbuddy", {
@@ -1581,26 +1660,41 @@ var WorkBuddy = (() => {
   }
   __name(fetchNickname, "fetchNickname");
   __name2(fetchNickname, "fetchNickname");
-  async function persistAccount(env, { refreshToken, label, accessToken, region = "cn" }) {
+  async function persistAccount(env, { refreshToken, label, accessToken, region = "cn", uid = "", uin = "", authMode = "refresh", accessExp = 0, keepId = "" }) {
     const rg = regionOf(region);
-    const id = randomId(9);
+    const id = keepId || randomId(9);
     let name = String(label ?? "").trim().slice(0, 40);
     if (!name && accessToken) name = await fetchNickname(accessToken, rg.key);
     if (!name) name = `${rg.key === "intl" ? "Intl" : "\u8D26\u53F7"}-${id.slice(0, 4)}`;
+    // 覆盖已有账号时保留签到成绩（lastState / streak / total / totalSigned 等），
+    // 否则重新导入一次就把历史清空，界面上的连签与积分会归零。
+    const prev = keepId ? await getAccount(env, keepId).catch(() => null) : null;
     const acct = {
+      ...(prev || {}),
       id,
       label: name,
       region: rg.key,
-      refreshToken,
-      createdAt: Date.now(),
-      lastState: "new",
-      lastMsg: "\u5C1A\u672A\u8FD0\u884C",
+      refreshToken: refreshToken || (prev && prev.refreshToken) || "",
+      createdAt: (prev && prev.createdAt) || Date.now(),
+      lastState: (prev && prev.lastState) || "new",
+      lastMsg: (prev && prev.lastMsg) || "\u5C1A\u672A\u8FD0\u884C",
       verified: true,
-      tokenRefreshedAt: Date.now()
+      tokenRefreshedAt: Date.now(),
+      uid: String(uid || (prev && prev.uid) || ""),
+      uin: String(uin || (prev && prev.uin) || ""),
+      authMode: authMode === "token" ? "token" : "refresh",
+      accessToken: authMode === "token" ? String(accessToken || "") : (prev && prev.accessToken) || "",
+      accessExp: Number(accessExp) || (prev && prev.accessExp) || 0
     };
-    await putAccount(env, acct);
+    // 顺序很重要：先读索引、再写账号。
+    // 反过来的话 listAccounts 会扫描到刚写进去的 acct: 键并自动把它补进索引，
+    // 随后这里又 push 一次，同一个账号就在列表里出现两行。
     const list = await listAccounts(env);
-    list.push({ id, label: acct.label, region: rg.key, createdAt: acct.createdAt });
+    await putAccount(env, acct);
+    const at = list.findIndex((x) => x && x.id === id);
+    const meta = { id, label: acct.label, region: rg.key, createdAt: acct.createdAt };
+    if (at >= 0) list[at] = { ...list[at], ...meta };
+    else list.push(meta);
     await saveIndex(env, list);
     return acct;
   }
@@ -2021,7 +2115,7 @@ var WorkBuddy = (() => {
       const d = json3.data;
       const pkgs = (d.Packages || []).map((x) => ({
         name: x.PackageName || x.PackageCode || "",
-        remain: num(x.CycleRemain),
+        remain: num(x.CycleRemainCapacity),
         unit: x.CapacityUnit || ""
       }));
       return { total: num(d.TotalCredits), plan: d.SubscriptionPackageName || "", paid: d.IsPaidUser === true, pkgs };
@@ -2044,7 +2138,7 @@ var WorkBuddy = (() => {
     }
     let tokens;
     try {
-      tokens = await refreshTokens(acct.refreshToken, region);
+      tokens = await ensureAccessToken(env, acct, region);
     } catch (e) {
       acct.lastState = e.fatal ? "token_dead" : "error";
       acct.lastMsg = e.message;
@@ -2052,8 +2146,19 @@ var WorkBuddy = (() => {
       await putAccount(env, acct);
       return { id: acct.id, label: acct.label, region, state: acct.lastState, msg: e.message };
     }
-    acct.refreshToken = tokens.refreshToken;
+    const prevRt = String(acct.refreshToken || "");
+    acct.refreshToken = tokens.refreshToken || prevRt;
     acct.tokenRefreshedAt = now;
+    if (tokens.accessToken) {
+      acct.accessToken = String(tokens.accessToken);
+      // 以 JWT exp 为准（服务端 expiresIn 含 8 小时历史区间，直接相加会算晚）
+      acct.accessExp = jwtExpSec(tokens.accessToken) || Math.floor(Date.now() / 1e3) + (Number(tokens.expiresIn) || 0);
+    }
+    // 刷新出的新 refreshToken 必须立刻落库：服务端是滑动续期，丢了就等于放弃未来的自动续期；
+    // 而下面业务请求可能抛异常，所以先写再发。
+    if (acct.refreshToken !== prevRt) {
+      await putAccount(env, acct).catch(() => null);
+    }
     const isIntl = region === "intl";
     let result;
     try {
@@ -2089,10 +2194,18 @@ var WorkBuddy = (() => {
       }
     } else {
       try {
+        // total_credits 是「累计签到获得量」（= streak_days × daily_credit），不是余额；
+        // 余额必须取资源汇总的 TotalCredits，否则界面会把累计值当成剩余积分显示。
+        const rs0 = await resourceSummary(tokens.accessToken, region).catch(() => null);
+        if (rs0) {
+          total = rs0.total;
+          acct.plan = rs0.plan;
+          acct.paid = rs0.paid;
+        }
         const st = await checkinStatus(tokens.accessToken, region);
         if (st.ok) {
           streak = st.data.streak_days ?? null;
-          total = st.data.total_credits ?? null;
+          if (total == null) total = st.data.total_credits ?? null;
           if ((st.data.today_checked_in === true || st.data.checked_in_today === true) && result.state === "error") {
             result = { state: "already", credit: 0 };
           }
@@ -2203,6 +2316,201 @@ var WorkBuddy = (() => {
   }
   __name(handleLoginPoll, "handleLoginPoll");
   __name2(handleLoginPoll, "handleLoginPoll");
+  /** 用 access token 查自己的 uid / 昵称 / uin */
+  async function fetchSelfInfo(at, region = "cn") {
+    const rg = regionOf(region);
+    try {
+      const { json: json3 } = await wbFetch("/v2/accounts", {
+        method: "GET",
+        headers: { ...authHeader(at), "X-Domain": rg.domain },
+        region: rg.key
+      });
+      const list = json3?.data?.accounts ?? json3?.data;
+      const arr = Array.isArray(list) ? list : [];
+      const pick = arr.find((x) => x && x.lastLogin === true) || arr[0] || null;
+      if (!pick) return null;
+      return {
+        uid: String(pick.uid ?? ""),
+        nickname: String(pick.nickname ?? pick.nickName ?? "").trim(),
+        uin: String(pick.uin ?? "")
+      };
+    } catch {
+      return null;
+    }
+  }
+  __name(fetchSelfInfo, "fetchSelfInfo");
+  __name2(fetchSelfInfo, "fetchSelfInfo");
+  /**
+   * 把各种来路的账号 JSON 压平成 {accessToken, refreshToken, uid, nickname, uin, expiresAt}。
+   * 兼容：{auth_raw:{auth,account}} / {auth,account} / 扁平 {access_token,...} / 裸 token 字符串。
+   */
+  function normalizeTokenAccounts(raw) {
+    const arr = Array.isArray(raw) ? raw : [raw];
+    const out = [];
+    for (const r of arr) {
+      if (r == null) continue;
+      if (typeof r === "string") {
+        const t = r.trim();
+        if (t.length > 40) out.push({ accessToken: t, refreshToken: "", uid: "", nickname: "", uin: "", expiresAt: 0 });
+        continue;
+      }
+      if (typeof r !== "object") continue;
+      const auth = r.auth_raw?.auth || r.auth || r;
+      const acc = r.auth_raw?.account || r.account || r;
+      const at = String(auth.access_token || auth.accessToken || r.access_token || r.accessToken || r.token || "").trim();
+      const rt2 = String(auth.refresh_token || auth.refreshToken || r.refresh_token || r.refreshToken || "").trim();
+      if (!at && !rt2) continue;
+      if (at && at.length < 20) continue;
+      out.push({
+        accessToken: at,
+        refreshToken: rt2,
+        uid: String(acc.uid || r.uid || "").trim(),
+        nickname: String(acc.nickname || r.nickname || "").trim(),
+        uin: String(acc.uin || r.uin || "").trim(),
+        expiresAt: Number(auth.expiresAt || r.expiresAt || 0) || 0
+      });
+    }
+    const seen = new Set();
+    return out.filter((a) => {
+      // 去重键：优先 uid，其次 access_token 末 24 位，再其次 refresh_token 末 24 位；
+      // 三者都没有就丢弃，避免空键把后面所有账号误判成重复。
+      let k = a.uid ? "u:" + a.uid : "";
+      if (!k && a.accessToken) k = "a:" + a.accessToken.slice(-24);
+      if (!k && a.refreshToken) k = "r:" + a.refreshToken.slice(-24);
+      if (!k) return false;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  __name(normalizeTokenAccounts, "normalizeTokenAccounts");
+  __name2(normalizeTokenAccounts, "normalizeTokenAccounts");
+  /**
+   * token 登录：直接粘贴 access_token / refresh_token 录入账号，不走扫码。
+   * 先试着用 refresh 换一次（能换说明长期可用）；换不动但 access_token 未过期，按 token 模式录入。
+   */
+  async function handleLoginToken(request, env) {
+    const body = await readBody(request);
+    let payload = body;
+    if (typeof body.text === "string") {
+      const txt = body.text.trim();
+      if (!txt) return json2({ error: "\u5185\u5BB9\u4E3A\u7A7A" }, 400);
+      try {
+        payload = JSON.parse(txt);
+      } catch {
+        payload = txt.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+      }
+    } else if (Array.isArray(body.accounts)) {
+      payload = body.accounts;
+    }
+    const list = normalizeTokenAccounts(payload);
+    if (!list.length) return json2({ error: "\u6CA1\u89E3\u6790\u51FA\u8D26\u53F7\uFF08\u7F3A access_token\uFF09" }, 400);
+    let region = regionOf(body.region).key;
+    const existing = await listAccounts(env);
+    const existingFull = [];
+    for (const m of existing) {
+      const a = await getAccount(env, m.id);
+      if (a) existingFull.push(a);
+    }
+    const results = [];
+    for (const item of list) {
+      const row = { uid: item.uid, nickname: item.nickname, ok: false, msg: "", id: null };
+      let tokens = null;
+      let usedRegion = region;
+      // 区域由 token 自身决定：先看 JWT 的 iss，再退回请求里带的 region。
+      // 不做「失败就换区」的无脑回退——CN token 打国际版会被 APISIX 网关 401（纯文本），
+      // 既浪费请求，又会用后一次的错误盖掉真实原因。只有明确是网关拒绝时才换区试一次。
+      // 用户从浏览器复制出来的可能是 refresh_token，也可能只是 access_token。
+      // 两种都拿来试一次续期：能刷新成功就升级成可自动续期的账号（authMode=refresh），
+      // 只有都刷不动时才退成「手贴 access_token」的一次性模式。
+      const rtCandidates = [item.refreshToken, item.accessToken].filter((x) => x && String(x).length > 40);
+      let primary = region;
+      if (rtCandidates.length) {
+        try {
+          const pj = String(rtCandidates[0]).split(".");
+          if (pj.length === 3) {
+            const js = JSON.parse(atob(pj[1].replace(/-/g, "+").replace(/_/g, "/")));
+            const iss = String(js.iss || "");
+            if (iss.includes("workbuddy.ai")) primary = "intl";
+            else if (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com")) primary = "cn";
+          }
+        } catch {
+        }
+      }
+      for (const cand of rtCandidates) {
+        try {
+          tokens = await refreshTokens(cand, primary);
+          usedRegion = primary;
+          row.msg = "";
+          break;
+        } catch (e) {
+          row.msg = String(e && e.message || e);
+          // 纯文本 401 + APISIX 才是网关拒绝（区域选错了），这时才换区重试一次
+          const gwReject = /(HTTP 401|HTTP 403)/.test(row.msg) && /APISIX|Authorization Required|not JSON|\u4E0D\u662F JSON/i.test(row.msg);
+          if (gwReject) {
+            const other = primary === "cn" ? "intl" : "cn";
+            try {
+              tokens = await refreshTokens(cand, other);
+              usedRegion = other;
+              row.msg = "";
+              break;
+            } catch (e2) {
+              row.msg = String(e2 && e2.message || e2);
+            }
+          }
+        }
+      }
+      let authMode = "refresh";
+      let accessToken = tokens ? tokens.accessToken : item.accessToken;
+      let refreshToken = tokens ? tokens.refreshToken || item.refreshToken : item.refreshToken;
+      // expiresIn 是 exp-iat（iat 比现在早 8 小时），不能直接 now+expiresIn，优先用 JWT 自己的 exp
+      let accessExp = tokens ? (jwtExpSec(tokens.accessToken) || Math.floor(Date.now() / 1e3) + (Number(tokens.expiresIn) || 0)) : jwtExpSec(item.accessToken);
+      if (!tokens) {
+        if (!accessExp || accessExp <= Math.floor(Date.now() / 1e3)) {
+          row.msg = row.msg || "access_token \u5DF2\u8FC7\u671F\u4E14 refresh_token \u4E0D\u53EF\u7528";
+          results.push(row);
+          continue;
+        }
+        authMode = "token";
+        row.msg = "access_token \u53EF\u7528\uFF0C\u4F46\u65E0\u6CD5\u81EA\u52A8\u7EED\u671F\uFF08\u5230\u671F\u540E\u9700\u91CD\u65B0\u7C98\u8D34\uFF09";
+      }
+      const self = await fetchSelfInfo(accessToken, usedRegion);
+      const uid = item.uid || (self && self.uid) || "";
+      const uin = item.uin || (self && self.uin) || "";
+      let nickname = item.nickname || (self && self.nickname) || "";
+      // 同一批里可能重复：existingFull 会在每次成功写入后追加，保证批内去重
+      const dup = existingFull.find((a) => (uid && a.uid === uid) || (refreshToken && a.refreshToken === refreshToken) || (accessToken && a.accessToken && a.accessToken === accessToken));
+      const acct = await persistAccount(env, {
+        refreshToken,
+        label: nickname,
+        accessToken,
+        region: usedRegion,
+        uid,
+        uin,
+        authMode,
+        accessExp,
+        keepId: dup ? dup.id : ""
+      });
+      row.ok = true;
+      row.id = acct.id;
+      row.label = acct.label;
+      row.region = acct.region;
+      row.dup = !!dup;
+      existingFull.push(acct);
+      results.push(row);
+    }
+    const okCount = results.filter((r) => r.ok).length;
+    const rootKv = env.ROOT_KV || env.KV || null;
+    if (rootKv) await rootKv.delete("bal:cache").catch(() => null);
+    return json2({
+      ok: okCount > 0,
+      imported: okCount,
+      total: results.length,
+      results
+    });
+  }
+  __name(handleLoginToken, "handleLoginToken");
+  __name2(handleLoginToken, "handleLoginToken");
   async function handleList(request, env) {
     const list = await listAccounts(env);
     const out = [];
@@ -2221,8 +2529,12 @@ var WorkBuddy = (() => {
         streak: a.streak ?? null,
         total: a.total ?? null,
         plan: a.plan ?? null,
-        totalSigned: a.totalSigned ?? 0
-        // 姘歌繙涓嶈繑鍥炰护鐗岋紝杩炴寚绾归兘涓嶇粰
+        totalSigned: a.totalSigned ?? 0,
+        authMode: a.authMode === "token" ? "token" : "refresh",
+        uid: a.uid || "",
+        uin: a.uin || "",
+        accessExp: a.accessExp || null
+        // \u6C38\u8FDC\u4E0D\u8FD4\u56DE\u4EE4\u724C\uFF0C\u8FDE\u6307\u7EB9\u90FD\u4E0D\u7ED9
       });
     }
     return json2({ count: out.length, accounts: out });
@@ -2233,15 +2545,16 @@ var WorkBuddy = (() => {
     for (const meta of await listAccounts(env)) {
       const acct = await getAccount(env, meta.id);
       if (!acct) continue;
-      const row = { id: acct.id, label: acct.label, region: regionOf(acct.region).key, tokenRefreshedAt: acct.tokenRefreshedAt || null };
+      const row = { id: acct.id, label: acct.label, region: regionOf(acct.region).key, tokenRefreshedAt: acct.tokenRefreshedAt || null, authMode: acct.authMode === "token" ? "token" : "refresh" };
       try {
-        const t = await refreshTokens(acct.refreshToken, row.region);
+        const t = await ensureAccessToken(env, acct, row.region);
         if (t && t.refreshToken && t.refreshToken !== acct.refreshToken) {
           acct.refreshToken = t.refreshToken;
           acct.tokenRefreshedAt = Date.now();
           await putAccount(env, acct);
         }
         const at = t.accessToken;
+        row.fromCache = t.fromCache === true;
         try {
           const p = String(at).split(".");
           if (p.length === 3) {
@@ -2363,6 +2676,7 @@ var WorkBuddy = (() => {
         if (path === "/api/probe" && method === "GET") return handleProbe(request, env);
         if (path === "/api/login/start" && method === "POST") return handleLoginStart(request, env);
         if (path === "/api/login/poll" && method === "GET") return handleLoginPoll(request, env);
+        if (path === "/api/login/token" && method === "POST") return handleLoginToken(request, env);
         if (path === "/api/remove" && method === "POST") return handleRemove(request, env);
         if (path === "/api/rename" && method === "POST") return handleRename(request, env);
         if (path === "/api/run" && method === "POST") {
@@ -2442,7 +2756,8 @@ function wbEnv(env) {
     WB_KV: kvFor(env, "wb:"),
     WB_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
-    CRON_SECRET: env.CRON_SECRET
+    CRON_SECRET: env.CRON_SECRET,
+    ROOT_KV: env.KV || null
   };
 }
 __name(wbEnv, "wbEnv");
@@ -2622,11 +2937,19 @@ async function snapshotHistory(env, nowTs) {
     try {
       const accounts = await platformAccounts(mod, e);
       let gain = 0, bal = null, signed = 0, failures = 0, streak = 0;
+      // \u6BCF\u8D26\u53F7\u7684\u5B9E\u65F6\u5269\u4F59\u4F18\u5148\u7528 balancesOf \u7684 rows.remain\uFF08\u5B57\u6BB5\u5DF2\u4FEE\u6B63\uFF09\uFF0C\u907F\u514D\u7528\u8D26\u53F7\u4E0A\u6B21\u7B7E\u5230\u65F6\u7684\u65E7\u503C
+      const liveRows = balLive && balLive.platforms && balLive.platforms[key] ? (balLive.platforms[key].rows || []) : [];
+      const liveById = {};
+      for (const r of liveRows) if (r && r.id) liveById[String(r.id)] = r;
+      const accs = [];
       for (const a of accounts) {
         const g = numOr(a.lastCredit);
         if (g !== null) gain += g;
-        const b = key === "trae" ? numOr(a.credits) : a.total !== void 0 ? numOr(a.total) : numOr(a.totalCredit);
+        const live = liveById[String(a.id || "")];
+        const b = live && typeof live.remain === "number" ? live.remain
+          : key === "trae" ? numOr(a.credits) : a.total !== void 0 ? numOr(a.total) : numOr(a.totalCredit);
         if (b !== null) bal = (bal === null ? 0 : bal) + b;
+        accs.push({ id: String(a.id || ""), label: String(a.label || a.id || ""), bal: b === null ? null : round2(b) });
         if (a.signedToday === true || a.lastOkDate === day) signed++;
         const st = numOr(a.streak);
         if (st !== null && st > streak) streak = st;
@@ -2638,6 +2961,7 @@ async function snapshotHistory(env, nowTs) {
         d: day,
         gain: round2(gain),
         bal: bal === null ? null : round2(bal),
+        accs,
         n: accounts.length,
         s: signed,
         f: failures,
@@ -2661,6 +2985,7 @@ async function snapshotHistory(env, nowTs) {
         entry.s = Math.max(numOr(prev.s) || 0, entry.s);
         entry.k = Math.max(numOr(prev.k) || 0, entry.k);
         if (entry.bal === null && prev.bal !== null && prev.bal !== void 0) entry.bal = prev.bal;
+        if (!entry.accs.length && prev.accs && prev.accs.length) entry.accs = prev.accs;
         log[at] = entry;
       } else {
         log.push(entry);
@@ -2773,6 +3098,7 @@ async function balancesOf(env) {
       packs.sort((a2, b) => (a2.exp || 0) - (b.exp || 0));
       if (remain !== null) total += remain;
       rows.push({
+        id: String(a.id || ""),
         label: a.label || a.id,
         remain,
         expireAt: nearest ? nearest.exp * 1e3 : null,
@@ -2798,22 +3124,39 @@ async function balancesOf(env) {
       const sum = (calls["/billing/meter/get-user-resource-summary"] || {}).data || {};
       let remain = numOr(sum.TotalCredits);
       const packs = [];
-      const seen = {};
+      // \u5B9E\u65F6\u5269\u4F59\u4EE5 get-user-resource-summary \u7684 Packages[].CycleRemain \u4E3A\u51C6\uFF1A
+      // free/paid \u63A5\u53E3\u7684 CapacityRemain \u662F\u521D\u59CB\u5BB9\u91CF\u3001\u4E0D\u6263\u5B9E\u65F6\u7528\u91CF\uFF0C\u4F1A\u8BA9\u8BE6\u60C5\u989D\u5EA6\u865A\u9AD8
+      const cycleMap = {};
+      for (const sp of Array.isArray(sum.Packages) ? sum.Packages : []) {
+        const code = String(sp.PackageCode || "");
+        const nm = String(sp.PackageName || "");
+        const cr = numOr(sp.CycleRemainCapacity);
+        if (cr === null) continue;
+        if (code) cycleMap[code] = cr;
+        if (nm && nm !== code) cycleMap[nm] = cr;
+      }
+      const byCode = {};
       for (const key of ["/billing/meter/get-user-resource-free-packages", "/billing/meter/get-user-resource-paid-packages"]) {
         const accs = ((calls[key] || {}).data || {}).Accounts || [];
         for (const p of accs) {
-          const rid = String(p.ResourceId || p.DealName || "") + "|" + String(p.PackageCode || "");
-          if (seen[rid]) continue;
-          seen[rid] = 1;
-          const left = numOr(p.CapacityRemain);
+          const code = String(p.PackageCode || "");
+          const nm = String(p.PackageName || p.PackageCode || "\u79EF\u5206\u5305");
           const exp = numOr(p.DeductionEndTime);
-          packs.push({
-            name: String(p.PackageName || p.PackageCode || "\u79EF\u5206\u5305"),
-            left: left === null ? 0 : left,
-            exp: exp || null,
-            days: exp ? daysFromSec(exp) : null
-          });
+          const uniq = code || nm;
+          if (!byCode[uniq]) byCode[uniq] = { name: nm, left: 0, exp: exp || null };
+          byCode[uniq].left += numOr(p.CapacityRemain) || 0;
+          if (exp && (!byCode[uniq].exp || exp < byCode[uniq].exp)) byCode[uniq].exp = exp;
         }
+      }
+      for (const uniq of Object.keys(byCode)) {
+        const b = byCode[uniq];
+        const cr = cycleMap[uniq] !== undefined && cycleMap[uniq] !== null ? cycleMap[uniq] : cycleMap[b.name];
+        packs.push({
+          name: b.name,
+          left: (cr !== undefined && cr !== null) ? Math.round(cr * 100) / 100 : Math.round(b.left * 100) / 100,
+          exp: b.exp || null,
+          days: b.exp ? daysFromSec(b.exp) : null
+        });
       }
       packs.sort((x, y) => (x.exp || 0) - (y.exp || 0));
       let nearest = null;
@@ -2825,6 +3168,7 @@ async function balancesOf(env) {
       }
       if (remain !== null) total += remain;
       rows.push({
+        id: String(a.id || ""),
         label: a.label || a.id,
         remain: remain === null ? null : Math.round(remain * 100) / 100,
         expireAt: nearest ? nearest.exp : act.end_time || null,
@@ -3170,7 +3514,7 @@ __name(sendQQ, "sendQQ");
 __name2(sendQQ, "sendQQ");
 var PLATFORM_LABEL = { trae: "Trae", wb: "WorkBuddy" };
 // Credits expiry reminder: packs with days-left <= EXPIRY_WARN_DAYS get listed
-var EXPIRY_WARN_DAYS = 7;
+var EXPIRY_WARN_DAYS = 15;
 // Collect soon-to-expire account rows from balancesOf() result.
 // Returns [{ platform, label, remain, total, exp, days, unit, parts }]
 //   total = sum of credits across this account's soon-expiring packs
@@ -3307,7 +3651,7 @@ async function notifyRun(env, result) {
 }
 __name(notifyRun, "notifyRun");
 __name2(notifyRun, "notifyRun");
-var BUILD = "2026-11-02";
+var BUILD = "3.0.1";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -3368,6 +3712,12 @@ var PAGE = `<!DOCTYPE html>
        text-transform:uppercase;color:var(--dim);margin-bottom:9px}
   .field{display:flex;gap:10px}
   .field input{flex:1;min-width:0}
+  .tokarea{width:100%;box-sizing:border-box;min-height:112px;max-height:280px;resize:vertical;
+    padding:11px 12px;margin-top:10px;border-radius:10px;border:1px solid var(--line);
+    background:var(--idle-bg);color:var(--txt);font-family:var(--mono);font-size:11.5px;line-height:1.55;
+    outline:none;transition:border-color .15s,box-shadow .15s}
+  .tokarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+  #wbTokStatus{white-space:pre-line;line-height:1.6}
 
   input{font:inherit;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;
         background:var(--surface);color:var(--txt);outline:none;transition:border-color .18s,box-shadow .18s;width:100%}
@@ -3634,8 +3984,7 @@ var PAGE = `<!DOCTYPE html>
     .bal-row{grid-template-columns:58px minmax(0,1fr) 96px 58px;gap:6px;font-size:12.5px}
     .bal-rt{font-size:13.5px}
   }
-  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
-  @media (max-width:840px){.trend-grid{grid-template-columns:1fr}}
+  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
   .tcell{border:1px solid var(--line);border-radius:14px;padding:14px 15px;background:var(--surface-2);min-width:0}
   .tcell .th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
   .tcell .tn{font-weight:700;font-size:13px;letter-spacing:-.01em;color:var(--txt)}
@@ -3651,6 +4000,16 @@ var PAGE = `<!DOCTYPE html>
          font-size:10px;background:var(--ok-bg);color:var(--ok);white-space:nowrap}
   .tpill.idle{background:var(--idle-bg);color:var(--dim)}
   .tempty{padding:18px;text-align:center;color:var(--dim);font-size:12.5px}
+  .tcell.acc .th{justify-content:flex-start;gap:8px}
+  .tcell.acc .tpf{font-size:9.5px;font-weight:700;letter-spacing:.05em;padding:1px 7px;border-radius:6px;
+    background:var(--idle-bg);color:currentColor;flex:0 0 auto}
+  .tcell.acc .tname{font-size:12.5px;font-weight:600;color:var(--txt);letter-spacing:-.01em;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tcell.acc .tv{font-size:20px}
+  .tcell.acc .tsub{font-size:10px}
+  .tcell .taccs{display:flex;flex-direction:column;gap:3px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+  .tcell .tacct{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--dim)}
+  .tcell .tacct b{color:var(--txt);font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
 
 </style>
 </head>
@@ -3711,7 +4070,7 @@ var PAGE = `<!DOCTYPE html>
 
     <section class="card trend">
       <div class="card-head">
-        <h2>\u6536\u76CA\u8D8B\u52BF</h2>
+        <h2>\u5269\u4F59\u79EF\u5206\u8D8B\u52BF</h2>
         <span class="meta" id="trendMeta">\u2014</span>
       </div>
       <div class="trend-grid" id="trendGrid"><div class="tempty">\u52A0\u8F7D\u4E2D\u2026</div></div>
@@ -3777,6 +4136,15 @@ var PAGE = `<!DOCTYPE html>
             </div>
             <div class="hint" id="wbQrStatus">\u56FD\u5185\u7248\u8D70 copilot.tencent.com\uFF0C\u7528\u5FAE\u4FE1\u626B\u7801\uFF1B\u56FD\u9645\u7248\u8D70 www.workbuddy.ai\uFF0C\u7528\u8BE5\u7AD9\u70B9\u8D26\u53F7\u767B\u5F55\u3002\u767B\u5F55\u5B8C\u6210\u8D26\u53F7\u4F1A\u81EA\u52A8\u4FDD\u5B58\u3002</div>
             <div class="hint">\u4E8C\u7EF4\u7801\u7531\u5B98\u65B9\u767B\u5F55\u9875\u6E32\u67D3\uFF0C\u672C\u670D\u52A1\u4E0D\u63A5\u89E6\u4F60\u7684\u767B\u5F55\u51ED\u636E\u3002</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>\u4EE4\u724C\u767B\u5F55 \xB7 WorkBuddy</h2></div>
+            <div class="hint">\u628A\u5B98\u7F51\u767B\u5F55\u540E\u7684 access_token / refresh_token JSON \u7C98\u5728\u8FD9\u91CC\uFF0C\u652F\u6301\u4E00\u6B21\u7C98\u591A\u4E2A\u8D26\u53F7\u3002\u683C\u5F0F\uFF1A{\"access_token\":\"...\",\"refresh_token\":\"...\"}\uFF0C\u4E5F\u63A5\u53D7\u6574\u6BB5 auth_raw \u539F\u6837 JSON\u3002</div>
+            <textarea id="wbTokText" class="tokarea" spellcheck="false" placeholder="{&#10;  &quot;access_token&quot;: &quot;eyJhbGciOi...&quot;,&#10;  &quot;refresh_token&quot;: &quot;...&quot;&#10;}"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button class="pri" id="wbTokSave">\u5BFC\u5165\u8D26\u53F7</button>
+            </div>
+            <div class="hint" id="wbTokStatus">\u2705 \u6709 refresh_token \u65F6\u53EF\u4EE5\u81EA\u52A8\u7EED\u671F\uFF1B\u53EA\u6709 access_token \u65F6\u4E5F\u80FD\u5F55\u5165\uFF0C\u4F46\u5230\u671F\u540E\u9700\u8981\u91CD\u65B0\u7C98\u8D34\u3002</div>
           </div>
         </div>
       </div>
@@ -4121,30 +4489,41 @@ function runAll(){
 /* ---------------- \u6536\u76CA\u8D8B\u52BF ---------------- */
 
 var TREND_LABEL = { trae:'Trae', wb:'WorkBuddy' };
-var TREND_COLOR = { trae:'#2fd07e', wb:'#5b9cff' };
+var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#ff7a59','#4ecdc4'];
 var trendTimer = null;
 
-function trendStreak(log){
-  var n = 0;
-  for(var i = log.length - 1; i >= 0; i--){
-    if((Number(log[i].gain) || 0) > 0) n++; else break;
+function trendSparkBal(vals){
+  var arr = [], carry = null;
+  for(var i = 0; i < vals.length; i++){
+    var v = vals[i];
+    v = (v === null || v === undefined) ? null : Number(v);
+    if(v !== null && isFinite(v)){ carry = v; }
+    else if(carry !== null){ v = carry; }
+    else { continue; }
+    arr.push(v);
   }
-  return n;
-}
-
-function trendSpark(log){
-  if(!log.length) return '';
+  if(arr.length < 1) return '';
   var W = 260, H = 50, PAD = 4;
-  var max = 1;
-  log.forEach(function(e){ var g = Number(e.gain) || 0; if(g > max) max = g; });
-  var pts = log.map(function(e, i){
-    var x = log.length === 1 ? W / 2 : (i / (log.length - 1)) * W;
-    var y = H - PAD - ((Number(e.gain) || 0) / max) * (H - PAD * 2);
+  // \u5355\u70B9\uFF1A\u4EC5\u753B\u4E00\u4E2A\u8D77\u59CB\u70B9\uFF0C\u63D0\u793A\u4ECE\u4ECA\u5929\u5F00\u59CB\u8BB0\u5F55
+  if(arr.length === 1){
+    var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
+      + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
+      + '<circle cx="' + cx + '" cy="' + cy + '" r="3.2" fill="currentColor"></circle>'
+      + '</svg>';
+  }
+  var max = -Infinity, min = Infinity;
+  arr.forEach(function(v){ if(v > max) max = v; if(v < min) min = v; });
+  if(max === min){ max += 1; min = Math.max(0, min - 1); }
+  var xy = arr.map(function(v, i){
+    var x = arr.length === 1 ? W / 2 : (i / (arr.length - 1)) * W;
+    var ratio = (v - min) / (max - min);
+    var y = H - PAD - ratio * (H - PAD * 2);
     return [x.toFixed(1), y.toFixed(1)];
   });
-  var line = pts.map(function(p){ return p[0] + ',' + p[1]; }).join(' ');
-  var area = 'M' + pts[0][0] + ',' + (H - PAD) + ' L' + line + ' L' + pts[pts.length - 1][0] + ',' + (H - PAD) + ' Z';
-  var last = pts[pts.length - 1];
+  var line = xy.map(function(p){ return p[0] + ',' + p[1]; }).join(' ');
+  var area = 'M' + xy[0][0] + ',' + (H - PAD) + ' L' + line + ' L' + xy[xy.length - 1][0] + ',' + (H - PAD) + ' Z';
+  var last = xy[xy.length - 1];
   return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
     + '<path d="' + area + '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>'
     + '<polyline points="' + line + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"'
@@ -4158,42 +4537,41 @@ function renderTrend(d){
   if(!grid) return;
   var series = (d && d.series) || {};
   var today = (d && d.today) || '';
-  var hasAny = ['trae','wb'].some(function(k){ return ((series[k]) || []).length > 0; });
-  var hasBal = !!(state.bal && ['trae','wb'].some(function(k){ return state.bal[k] !== null && state.bal[k] !== undefined; }));
-  if(!hasAny && !hasBal){
-    grid.innerHTML = '<div class="tempty">\u6682\u65E0\u5386\u53F2\u6570\u636E\uFF1A\u4E0B\u4E00\u8F6E\u7B7E\u5230\u8DD1\u5B8C\u540E\u4F1A\u81EA\u52A8\u751F\u6210</div>';
-    if($('#trendMeta')) $('#trendMeta').textContent = '\u2014';
-    return;
-  }
+  // \u5386\u53F2\u53EA\u6309\u5E73\u53F0\u8BB0\u5F55\u4E86\u603B\u4F59\u989D bal\uFF08\u9010\u65E5\u6709\u771F\u5B9E\u8D77\u4F0F\uFF09\uFF0C\u6309\u8D26\u53F7\u7684\u9010\u65E5\u6570\u636E\u8FC7\u53BB 7 \u5929\u4E0D\u5B58\u5728\uFF1B\u56E0\u6B64\u66F2\u7EBF\u6539\u7528\u5E73\u53F0\u603B\u4F59\u989D\u771F\u5B9E\u8D70\u52BF\uFF0C\u5E76\u5728\u5361\u5185\u5217\u51FA\u5404\u8D26\u53F7\u5F53\u524D\u4F59\u989D
   var html = '';
+  var ci = 0;
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
-    var now = null;
-    for(var i = log.length - 1; i >= 0; i--){ if(log[i].d === today){ now = log[i]; break; } }
-    var sum = 0, balHist = null;
-    log.forEach(function(e){
-      sum += Number(e.gain) || 0;
-      if(e.bal !== null && e.bal !== undefined && isFinite(Number(e.bal))) balHist = Number(e.bal);
+    var accs = (state.data[k] && state.data[k].accounts) || [];
+    if(!log.length && !accs.length) return;
+    if(!log.length){
+      html += '<div class="tcell"><div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span></div>'
+        + '<div class="tempty">\u6682\u65E0\u5386\u53F2\u6570\u636E\uFF1A\u4E0B\u4E00\u8F6E\u7B7E\u5230\u540E\u81EA\u52A8\u751F\u6210</div></div>';
+      return;
+    }
+    // \u5E73\u53F0\u603B\u4F59\u989D\u771F\u5B9E\u5386\u53F2\uFF08bal \u5B57\u6BB5\u9010\u65E5\u8BB0\u5F55\uFF09
+    var vals = log.map(function(e){ return (e && typeof e.bal === 'number' && e.bal !== null) ? e.bal : null; });
+    // \u4ECA\u65E5\u5B9E\u65F6\u603B\u4F59\u989D\u4F5C\u4E3A\u6700\u65B0\u4E00\u70B9\uFF08balancesOf \u7684 total\uFF0C\u4F18\u4E8E\u5386\u53F2\u5FEB\u7167\uFF09
+    var liveTotal = state.balTotal && state.balTotal[k];
+    if(liveTotal !== null && liveTotal !== void 0) vals.push(liveTotal);
+    var lastBal = null;
+    for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== undefined){ lastBal = vals[q]; break; } }
+    var accHtml = '';
+    accs.forEach(function(a){
+      var v = (k === 'trae' ? a.credits : a.total);
+      accHtml += '<span class="tacct">' + esc(a.label || a.id || '') + ' <b>' + (v === null || v === void 0 ? '\u2014' : balNum(v)) + '</b></span>';
     });
-    var live = (state.bal && state.bal[k] !== null && state.bal[k] !== undefined) ? state.bal[k] : null;
-    var balVal = live !== null ? live : balHist;
-    var balLabel = '\u5269\u4F59\u79EF\u5206';
-    var g = now ? (Number(now.gain) || 0) : null;
-    var pill = now
-      ? (g > 0 ? '<span class="tpill">\u4ECA\u65E5 +' + g + '</span>' : '<span class="tpill idle">\u4ECA\u65E5 0</span>')
-      : '<span class="tpill idle">\u4ECA\u65E5\u672A\u8DD1</span>';
-    var fails = now ? (Number(now.f) || 0) : 0;
-    var streak = Math.max(Number(now && now.k) || 0, trendStreak(log));
-    html += '<div class="tcell" style="color:' + (TREND_COLOR[k] || 'var(--pri)') + '">'
-      + '<div class="th"><span class="tn">' + (TREND_LABEL[k] || k) + '</span>' + pill + '</div>'
-      + '<div class="tv">' + (balVal == null ? '\u2014' : balVal) + '<span class="u">' + balLabel + '</span></div>'
-      + '<div class="tsub">\u8FD1 ' + log.length + ' \u5929\u5230\u8D26 +' + (Math.round(sum * 100) / 100)
-      + ' \xB7 \u8FDE\u7B7E ' + streak + ' \u5929'
-      + (fails ? ' \xB7 \u5F02\u5E38 ' + fails : '') + '</div>'
-      + trendSpark(log)
-      + (log.length > 1 ? '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + String(log[log.length - 1].d).slice(5) + '</span></div>' : '')
+    var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+    html += '<div class="tcell acc" style="color:' + color + '">'
+      + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">\u5E73\u53F0\u5269\u4F59\u79EF\u5206</span></div>'
+      + '<div class="tv">' + (lastBal == null ? '\u2014' : balNum(lastBal)) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
+      + '<div class="tsub">\u8FD1 ' + log.length + ' \u5929\u771F\u5B9E\u8D77\u4F0F</div>'
+      + trendSparkBal(vals)
+      + '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+      + (accHtml ? '<div class="taccs">' + accHtml + '</div>' : '')
       + '</div>';
   });
+  if(!html) html = '<div class="tempty">\u6682\u65E0\u8D26\u53F7\uFF1A\u5148\u5728\u4E24\u4E2A\u5E73\u53F0\u6DFB\u52A0\u8D26\u53F7</div>';
   grid.innerHTML = html;
   if($('#trendMeta')){
     var n = Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
@@ -4228,7 +4606,7 @@ function balExpText(r){
   if(typeof r.days === 'number'){
     if(r.days < 0) return ['\u5DF2\u8FC7\u671F', ' bad'];
     if(r.days > 365) return ['\u957F\u671F', ''];
-    return ['\u5269 ' + r.days + ' \u5929', r.days <= 7 ? ' warn' : ''];
+    return ['\u5269 ' + r.days + ' \u5929', r.days <= 15 ? ' warn' : ''];
   }
   if(r.expireAt) return [String(r.expireAt).slice(5,10) + ' \u5230\u671F', ''];
   return ['\u2014', ''];
@@ -4240,9 +4618,9 @@ function balToggle(el){
 }
 
 /* ---------------- 绉垎鍒版湡鎻愰啋锛堟寜鍖呭垪鍑猴級 ---------------- */
-var EXPIRY_DAYS_UI = 7;
+var EXPIRY_DAYS_UI = 15;
 var EXPIRY_URGENT_DAYS = 3;
-var EXPIRY_SOON_DAYS = 7;
+var EXPIRY_SOON_DAYS = 15;
 
 function fmtMdLocal(ts){
   if(!ts) return "";
@@ -4347,6 +4725,18 @@ function renderBal(d){
   var top = $('#balTop'), list = $('#balList');
   if(!top || !list) return;
   var pf = (d && d.platforms) || {};
+  // \u8BB0\u5F55\u5B9E\u65F6\u4F59\u989D\u4F9B\u8D8B\u52BF\u5361\u4F7F\u7528\uFF08\u6309 \u5E73\u53F0 + \u8D26\u53F7 id \u7D22\u5F15\uFF09
+  var balRows = { trae:{}, wb:{} };
+  ['trae','wb'].forEach(function(k){
+    (pf[k] && pf[k].rows || []).forEach(function(r){
+      if(r && r.id) balRows[k][String(r.id)] = r;
+    });
+  });
+  state.balRows = balRows;
+  state.balTotal = {
+    trae: (pf.trae && typeof pf.trae.total === 'number') ? pf.trae.total : null,
+    wb: (pf.wb && typeof pf.wb.total === 'number') ? pf.wb.total : null
+  };
   var topHtml = '', rows = [];
   ['trae','wb'].forEach(function(k){
     var p = pf[k] || {};
@@ -4394,14 +4784,18 @@ function loadBal(force){
 
 function loadTrend(){
   if(!state.tok) return;
-  return api('/api/history?days=30')
+  return api('/api/history?days=7')
     .then(function(d){ renderTrend(d); })
     .catch(function(){});
 }
 
+// \u5148\u62C9\u5B9E\u65F6\u4F59\u989D\u518D\u753B\u8D8B\u52BF\uFF0C\u786E\u4FDD\u5927\u6570\u5B57\u7528\u5B9E\u65F6\u503C
 function scheduleTrend(){
   if(trendTimer) clearTimeout(trendTimer);
-  trendTimer = setTimeout(function(){ trendTimer = null; loadTrend(); loadBal(); }, 350);
+  trendTimer = setTimeout(function(){
+    trendTimer = null;
+    loadBal().then(function(){ return loadTrend(); });
+  }, 350);
 }
 
 /* ---------------- \u6807\u7B7E\u9875 ---------------- */
@@ -4544,6 +4938,38 @@ function bindWbAdd(sel, region, regionName, winName){
 
 bindWbAdd('#wbQr', 'cn', '\u56FD\u5185\u7248', 'wb-login-cn');
 bindWbAdd('#wbQrIntl', 'intl', '\u56FD\u9645\u7248', 'wb-login-intl');
+
+/* ---------------- WorkBuddy \u4EE4\u724C\u767B\u5F55\uFF08\u7C98\u8D34 token\uFF09 ---------------- */
+function wbTokStatus(msg, isErr){
+  var el = $('#wbTokStatus');
+  el.textContent = msg || '';
+  el.style.color = isErr ? 'var(--bad)' : '';
+}
+$('#wbTokSave').onclick = function(){
+  var txt = $('#wbTokText').value.trim();
+  if(!txt){ wbTokStatus('\u5185\u5BB9\u4E3A\u7A7A\uFF0C\u5148\u628A token JSON \u7C98\u8FDB\u53BB', true); return; }
+  var btn = this;
+  var old = btn.textContent;
+  btn.disabled = true; btn.textContent = '\u5BFC\u5165\u4E2D\u2026';
+  wbTokStatus('\u6B63\u5728\u9A8C\u8BC1\u4EE4\u724C\u2026');
+  api('/wb/api/login/token', { method:'POST', body: JSON.stringify({ text: txt }) })
+    .then(function(d){
+      var lines = [];
+      (d.results || []).forEach(function(r){
+        var nm = r.label || r.nickname || (r.uid ? r.uid.slice(0,8) : '\u672A\u547D\u540D');
+        if(r.ok) lines.push('\u2705 ' + nm + (r.dup ? '\uFF08\u5DF2\u66F4\u65B0\uFF09' : '\uFF08\u65B0\u589E\uFF09'));
+        else lines.push('\u274C ' + nm + '\uFF1A' + (r.msg || '\u4E0D\u53EF\u7528'));
+      });
+      var head = '\u5BFC\u5165 ' + (d.imported || 0) + ' \u4E2A\uFF0C\u5931\u8D25 ' + ((d.total || 0) - (d.imported || 0)) + ' \u4E2A';
+      wbTokStatus(head + '\n' + lines.join('\n'), !d.imported);
+      if(d.imported){
+        $('#wbTokText').value = '';
+        load('wb'); scheduleTrend();
+      }
+    })
+    .catch(function(e){ wbTokStatus(String(e.message || e), true); })
+    .then(function(){ btn.disabled = false; btn.textContent = old; });
+};
 
 $('#loginbtn').onclick = function(){ login($('#pwd').value); };
 $('#pwd').onkeydown = function(e){ if(e.key === 'Enter') login($('#pwd').value); };
@@ -4828,8 +5254,8 @@ var worker_default = {
         return json({ today: bjDateKey(Date.now()), days: want, series, notify: notifyLast });
       }
       if (path === "/api/snapshot" && method === "POST") {
-        const auth = requireAdmin(request, env);
-        if (!auth.ok) return auth.res;
+        const c = requireCron(request, env);
+        if (!c.ok) return c.res;
         return json(await snapshotHistory(env));
       }
       if (path === "/qq/openid-helper.mjs" && method === "GET") {

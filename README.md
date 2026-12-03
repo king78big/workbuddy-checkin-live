@@ -25,7 +25,7 @@
 
 |        | Trae          | WorkBuddy     |
 | ------ | ------------- | ------------- |
-| 加账号   | 抖音扫码          | 微信扫码          |
+| 加账号   | 抖音扫码          | 微信扫码 / 令牌登录   |
 | 签到内容  | 每日积分领取        | 每日签到          |
 | 列表显示  | 剩余积分、最早到期     | 剩余积分、最早到期     |
 
@@ -58,10 +58,62 @@
 ## 功能特性
 
 1. **自动签到**：Cron 定时跑，或手动点「全部签到」、打 `/cron`、`/api/run-all`，同一套 `runAll()` 链路，签完必发汇总通知。
-2. **每账号剩余积分 + 到期时间**：直接查平台资源接口，显示「还有余额的包里最早过期的那一个」，点开行内明细可看全部积分包。
-3. **收益趋势**：每轮签到后把当日数据写进 KV `hist:log:{platform}`，滚动保留 120 天，前端画 30 天到账折线。
-4. **通知结果可见**：每次通知结果写进 KV `notify:last`，页面右上角显示「通知 HH:MM 已发 / 失败」。
-5. **双保险 GitHub 通道**：Worker 每次定时跑完，还会触发另一个仓库的 GitHub Actions workflow（见下文 Secrets 说明）。
+2. **令牌登录（v3.0.1 新增）**：不想扫码时，把 `access_token` / `refresh_token` 的 JSON 直接粘进 WorkBuddy 面板右侧的「令牌登录」卡片，点「导入账号」即可，支持一次粘多个账号。详见下方[令牌登录](#令牌登录workbuddy)。
+3. **每账号剩余积分 + 到期时间**：直接查平台资源接口，显示「还有余额的包里最早过期的那一个」，点开行内明细可看全部积分包。WorkBuddy 的剩余积分按 `get-user-resource-summary` 返回的 `CycleRemainCapacity`（实时剩余）统计，国内版与国际版两个入口的账号统一展示。
+4. **到期提醒**：剩余不足 15 天的积分包标记为黄色，不足 3 天标红为紧急。
+5. **剩余积分趋势**：每轮签到后把当日数据写进 KV `hist:log:{trae|wb}`，滚动保留 120 天，前端读取最近 7 天，画剩余积分变化曲线并列出各账号当前余额。
+6. **通知结果可见**：每次通知结果写进 KV `notify:last`，页面右上角显示「通知 HH:MM 已发 / 失败」。
+7. **双保险 GitHub 通道**：Worker 每次定时跑完，还会触发另一个仓库的 GitHub Actions workflow（见下文 Secrets 说明）。
+
+---
+
+## 令牌登录（WorkBuddy）
+
+扫码要用手机、二维码还会在 5–6 分钟后失效；有些时候手边只有一个能复制文本的环境，或者要一次性导入十几个账号。WorkBuddy 面板右侧新增了一张「**令牌登录 · WorkBuddy**」卡片，用粘贴 token 的方式替代扫码。
+
+### 怎么用
+
+1. 正常登录 WorkBuddy 官网（国内版 `copilot.tencent.com` / 国际版 `www.workbuddy.ai`），从浏览器 DevTools 或你手上的导出文件里拿到 `access_token` / `refresh_token`。
+2. 回到控制台 WorkBuddy 面板，把内容**整段**粘进卡片里的多行文本框。
+3. 点「导入账号」，下面那行状态提示会逐个账号给出结果：`✅ 昵称（新增）`、`✅ 昵称（已更新）` 或 `❌ 昵称：原因`。
+
+导入成功后会自动清空余额缓存 `bal:cache`，并刷新账号列表和趋势图，不用手动刷新页面。
+
+### 支持的输入格式
+
+| 格式 | 示例 |
+| --- | --- |
+| 单个对象 | `{"access_token":"...","refresh_token":"..."}` |
+| 对象数组（一次导入多个账号） | `[{...},{...}]` |
+| Chrome 扩展导出的整段 `auth_raw` 原样 JSON | 内含 `auth.auth` / `account` 嵌套结构，会自行下钻取值 |
+| 不合法 JSON 的碎文本 | 按换行、逗号、分号切开，逐段尝试 |
+| 只有 `access_token` | 没有 `refresh_token` 也能录入 |
+
+最小可用的一条：
+
+```json
+{"access_token":"eyJhbGciOi...","refresh_token":"..."}
+```
+
+一次导入两个：
+
+```json
+[
+  {"access_token":"eyJ...","refresh_token":"..."},
+  {"access_token":"eyJ...","refresh_token":"..."}
+]
+```
+
+### 背后做了什么
+
+- 接口是 `POST /wb/api/login/token`，body 为 `{"text":"<你粘贴的内容>"}`，返回 `{ok, imported, total, results:[{uid,nickname,ok,msg,id,label,region,dup}]}`。
+- 解析出账号后，依次尝试**国内版（cn）/ 国际版（intl）**两个区域验证令牌。
+- 能换到 `refresh_token` 的记为 **refresh 模式**，之后可以自动续期；只有 `access_token` 且尚未过期的记为 **token 模式**，到期后需要重新粘贴。
+- 成功后用 `/v2/accounts` 补全 uid / uin / 昵称。
+- 按 uid 或令牌尾部查重：已经存在的账号**更新**而不是新增一条。
+- `access_token` 会缓存进加密存储，下次签到先用缓存（没过期就省一次刷新），过期后再用 `refresh_token` 续期。
+
+> token 模式没有 `refresh_token`，只是「能用到现在这个 `access_token` 过期为止」；想要长期免维护，请优先用扫码登录，或粘贴里带上 `refresh_token`。
 
 ---
 
@@ -200,7 +252,7 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 | `/qq/openid-helper.mjs` | GET | 无 | QQ openid 辅助脚本 |
 | `/trae` 或 `/wb` | GET | 无 | 302 重定向回首页 |
 | `/trae/*` | * | 子模块自行鉴权 | 转发 Trae 平台接口（含 `/trae/api/run`） |
-| `/wb/*` | * | 子模块自行鉴权 | 转发 WorkBuddy 平台接口 |
+| `/wb/*` | * | 子模块自行鉴权 | 转发 WorkBuddy 平台接口（含 `/wb/api/login/token` 令牌登录） |
 | `/trigger-github` | GET/POST | ADMIN_TOKEN | 触发 GitHub Actions workflow |
 | 其它 | * | — | 返回 `{"error":"not found"}` 404 |
 
@@ -232,7 +284,13 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 先看页面右上角有没有「通知 HH:MM 失败」：有就是发出去了但对方拒收（QQ 配额用完等），没有就是没跑或没配通知。
 
 **余额和客户端显示的差几十？**
-接口返回的是实时值，页面有 2 分钟缓存（点右上角时间强制刷新）。点开账号行看积分包明细，能对上是哪一个包。
+接口返回的是实时值，页面有 2 分钟缓存（点右上角时间强制刷新）。WorkBuddy 的剩余积分取自 `get-user-resource-summary` 的 `CycleRemainCapacity`（实时剩余），不再用初始容量，所以详情里不会再出现吃掉一部分后仍显示满额的情况。点开账号行看积分包明细，能对上是哪一个包。
+
+**令牌登录和扫码，我该用哪个？**
+长期托管优先扫码（有 `refresh_token`，Worker 自己续期，基本不用管）。扫码不方便、或要批量导入时用令牌登录；只粘了 `access_token` 的账号到期就得再粘一次。
+
+**趋势图为什么只有一条线/一个点？**
+历史是每天签到后写进 `hist:log:{trae|wb}` 的，新加的账号第一天还没历史，先显示当前余额，并提示「从今天开始记录，每日签到后自动累积」。跑过几轮就有了。
 
 **`MASTER_KEY` 丢了会怎样？**
 所有账号令牌解不开，等同于全部重新扫码。没有后门，找不回来。
@@ -259,8 +317,21 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 
 ---
 
+## 变更日志
+
+### v3.0.1
+
+- **新增：WorkBuddy 令牌登录。** WorkBuddy 面板右侧新增「令牌登录 · WorkBuddy」卡片，粘贴 `access_token` / `refresh_token` 的 JSON 即可导入账号，支持单对象、对象数组、Chrome 扩展导出的整段 `auth_raw`，一次可导入多个账号；自动按 uid 查重，重复的只更新不新增。新接口 `POST /wb/api/login/token`。
+- **变更：收益趋势改为「剩余积分趋势」。** 曲线展示剩余积分随日期的变化，卡内列出各账号当前余额；没有历史数据的账号先显示当前余额，并提示「从今天开始记录，每日签到后自动累积」。数据仍写 KV `hist:log:{trae|wb}`，滚动保留 120 天，前端读最近 7 天。
+- **修复：WorkBuddy 积分虚高。** 剩余积分改用 `get-user-resource-summary` 返回的 `CycleRemainCapacity`（实时剩余），不再用初始容量；国内版 / 国际版两个入口的账号统一展示。
+- **变更：过期提醒阈值 7 天 → 15 天。** 剩余不足 15 天标记黄色，不足 3 天标红为紧急。
+- 版本号 / `BUILD` 常量均为 `3.0.1`。
+
+---
+
 ## 附：仓库
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
-- Release v2.0.0：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0
+- 当前版本：v3.0.1（`package.json` 的 `version` 与页面 `BUILD` 常量）
+- 历史版本：v2.0.0（https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0）
