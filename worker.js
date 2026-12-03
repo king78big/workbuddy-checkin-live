@@ -4564,44 +4564,80 @@ function renderTrend(d){
   if(!grid) return;
   var series = (d && d.series) || {};
   var today = (d && d.today) || '';
-  // \u5386\u53F2\u53EA\u6309\u5E73\u53F0\u8BB0\u5F55\u4E86\u603B\u4F59\u989D bal\uFF08\u9010\u65E5\u6709\u771F\u5B9E\u8D77\u4F0F\uFF09\uFF0C\u6309\u8D26\u53F7\u7684\u9010\u65E5\u6570\u636E\u8FC7\u53BB 7 \u5929\u4E0D\u5B58\u5728\uFF1B\u56E0\u6B64\u66F2\u7EBF\u6539\u7528\u5E73\u53F0\u603B\u4F59\u989D\u771F\u5B9E\u8D70\u52BF\uFF0C\u5E76\u5728\u5361\u5185\u5217\u51FA\u5404\u8D26\u53F7\u5F53\u524D\u4F59\u989D
+  // \u6BCF\u4E2A\u8D26\u53F7\u4E00\u5F20\u5361\uFF1A\u66F2\u7EBF\u753B\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u5269\u4F59\u79EF\u5206\u3002
+  // \u8D26\u53F7\u5217\u8868\u4EE5\u5B9E\u65F6\u5217\u8868\u4E3A\u51C6\uFF08\u521A\u6DFB\u52A0\u7684\u8D26\u53F7\u5386\u53F2\u91CC\u8FD8\u6CA1\u6709\uFF09\uFF1B
+  // \u5386\u53F2 accs \u4ECE 2026-12-03 \u8D77\u624D\u5199\u5165\uFF0C\u6240\u4EE5\u8001\u8D26\u53F7\u524D\u51E0\u5929\u8FD8\u662F\u7A7A\u7684\u3002
+  // \u8FD9\u79CD\u60C5\u51B5\u4E0D\u9020\u5047\u6570\u636E\uFF1A\u5148\u7528\u5E73\u53F0\u5408\u8BA1\u7684\u771F\u5B9E\u8D70\u52BF\u9802\u4E0A\uFF0C
+  // \u5E76\u5728\u5B57\u5E55\u91CC\u5199\u6E05\u695A\uFF1B\u7B49\u9010\u65E5\u5FEB\u7167\u79EF\u7D2F\u5230 2 \u4E2A\u70B9\uFF0C\u81EA\u52A8\u5207\u6210\u8D26\u53F7\u81EA\u5DF1\u7684\u66F2\u7EBF\u3002
   var html = '';
   var ci = 0;
+  var maxDays = 0;
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
+    if(log.length > maxDays) maxDays = log.length;
     var accs = (state.data[k] && state.data[k].accounts) || [];
-    if(!log.length && !accs.length) return;
-    if(!log.length){
-      html += '<div class="tcell"><div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span></div>'
-        + '<div class="tempty">\u6682\u65E0\u5386\u53F2\u6570\u636E\uFF1A\u4E0B\u4E00\u8F6E\u7B7E\u5230\u540E\u81EA\u52A8\u751F\u6210</div></div>';
-      return;
+    if(!accs.length){
+      // \u5B9E\u65F6\u5217\u8868\u8FD8\u6CA1\u56DE\u6765\u65F6\uFF0C\u9000\u56DE\u7528\u5386\u53F2\u91CC\u51FA\u73B0\u8FC7\u7684\u8D26\u53F7\uFF0C\u514D\u5F97\u5361\u7247\u7A7A\u4E00\u7247
+      var seenIds = {};
+      for(var i2 = 0; i2 < log.length; i2++){
+        var l2 = (log[i2] && log[i2].accs && log[i2].accs.length) ? log[i2].accs : [];
+        for(var j2 = 0; j2 < l2.length; j2++){
+          var it2 = l2[j2];
+          if(!it2 || typeof it2 !== 'object') continue;
+          var id2 = String(it2.id || '');
+          if(id2 && !seenIds[id2]){ seenIds[id2] = 1; accs = accs.concat([{ id: id2, label: it2.label || id2 }]); }
+        }
+      }
     }
-    // \u5E73\u53F0\u603B\u4F59\u989D\u771F\u5B9E\u5386\u53F2\uFF08bal \u5B57\u6BB5\u9010\u65E5\u8BB0\u5F55\uFF09
-    var vals = log.map(function(e){ return (e && typeof e.bal === 'number' && e.bal !== null) ? e.bal : null; });
-    // \u4ECA\u65E5\u5B9E\u65F6\u603B\u4F59\u989D\u4F5C\u4E3A\u6700\u65B0\u4E00\u70B9\uFF08balancesOf \u7684 total\uFF0C\u4F18\u4E8E\u5386\u53F2\u5FEB\u7167\uFF09
-    var liveTotal = state.balTotal && state.balTotal[k];
-    if(liveTotal !== null && liveTotal !== void 0) vals.push(liveTotal);
-    var lastBal = null;
-    for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== undefined){ lastBal = vals[q]; break; } }
-    var accHtml = '';
+    if(!accs.length) return;
+    // \u5E73\u53F0\u5408\u8BA1\u771F\u5B9E\u5386\u53F2\uFF08bal \u5B57\u6BB5\u9010\u65E5\u8BB0\u5F55\uFF09\uFF0C\u4F5C\u4E3A\u8D26\u53F7\u5386\u53F2\u4E0D\u8DB3\u65F6\u7684\u8FC7\u6E21\u66F2\u7EBF
+    var pfVals = log.map(function(e){ return (e && typeof e.bal === 'number') ? e.bal : null; });
     accs.forEach(function(a){
-      var v = (k === 'trae' ? a.credits : a.total);
-      accHtml += '<span class="tacct">' + esc(a.label || a.id || '') + ' <b>' + (v === null || v === void 0 ? '\u2014' : balNum(v)) + '</b></span>';
+      var id = String(a.id || '');
+      var cur = (k === 'trae' ? a.credits : a.total);
+      if(cur === void 0) cur = null;
+      // \u6309\u8D26\u53F7 id \u4ECE\u6BCF\u5929\u7684 accs \u91CC\u53D6\u81EA\u5DF1\u7684\u4F59\u989D
+      var own = [];
+      var hit = 0;
+      for(var i = 0; i < log.length; i++){
+        var e = log[i];
+        var list = (e && e.accs && e.accs.length) ? e.accs : [];
+        var m = null;
+        for(var j = 0; j < list.length; j++){
+          var it = list[j];
+          if(it && typeof it === 'object' && String(it.id || '') === id){ m = it; break; }
+        }
+        if(m && typeof m.bal === 'number'){ own.push(m.bal); hit++; }
+        else own.push(null);
+      }
+      if(cur !== null) own.push(cur);
+      var vals, sub;
+      if(hit >= 2){
+        vals = own;
+        sub = '\u8FD1 ' + log.length + ' \u5929\u771F\u5B9E\u8D77\u4F0F';
+      } else {
+        vals = pfVals.slice();
+        if(state.balTotal && state.balTotal[k] !== null && state.balTotal[k] !== void 0) vals.push(state.balTotal[k]);
+        sub = '\u5E73\u53F0\u5408\u8BA1\u8D70\u52BF \xB7 \u8D26\u53F7\u660E\u7EC6\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55';
+      }
+      var lastBal = null;
+      for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== void 0){ lastBal = vals[q]; break; } }
+      // \u5927\u6570\u5B57\u59CB\u7EC8\u7528\u8D26\u53F7\u81EA\u5DF1\u7684\u5B9E\u65F6\u4F59\u989D\uFF0C\u4E0D\u8DDF\u7740\u66F2\u7EBF\u8DD1
+      var big = (cur !== null) ? cur : lastBal;
+      var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+      html += '<div class="tcell acc" style="color:' + color + '">'
+        + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
+        + '<div class="tv">' + (big == null ? '\u2014' : balNum(big)) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
+        + '<div class="tsub">' + sub + '</div>'
+        + trendSparkBal(vals)
+        + '<div class="taxis"><span>' + (log.length ? String(log[0].d).slice(5) : '') + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+        + '</div>';
     });
-    var color = ACC_COLORS[ci++ % ACC_COLORS.length];
-    html += '<div class="tcell acc" style="color:' + color + '">'
-      + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">\u5E73\u53F0\u5269\u4F59\u79EF\u5206</span></div>'
-      + '<div class="tv">' + (lastBal == null ? '\u2014' : balNum(lastBal)) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
-      + '<div class="tsub">\u8FD1 ' + log.length + ' \u5929\u771F\u5B9E\u8D77\u4F0F</div>'
-      + trendSparkBal(vals)
-      + '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
-      + (accHtml ? '<div class="taccs">' + accHtml + '</div>' : '')
-      + '</div>';
   });
   if(!html) html = '<div class="tempty">\u6682\u65E0\u8D26\u53F7\uFF1A\u5148\u5728\u4E24\u4E2A\u5E73\u53F0\u6DFB\u52A0\u8D26\u53F7</div>';
   grid.innerHTML = html;
   if($('#trendMeta')){
-    var n = Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
+    var n = maxDays || Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
     var nt = (d && d.notify) || null;
     var tail = '';
     if(nt && nt.ts){
@@ -4988,7 +5024,7 @@ $('#wbTokSave').onclick = function(){
         else lines.push('\u274C ' + nm + '\uFF1A' + (r.msg || '\u4E0D\u53EF\u7528'));
       });
       var head = '\u5BFC\u5165 ' + (d.imported || 0) + ' \u4E2A\uFF0C\u5931\u8D25 ' + ((d.total || 0) - (d.imported || 0)) + ' \u4E2A';
-      wbTokStatus(head + '\n' + lines.join('\n'), !d.imported);
+      wbTokStatus(head + '\\n' + lines.join('\\n'), !d.imported);
       if(d.imported){
         $('#wbTokText').value = '';
         load('wb'); scheduleTrend();

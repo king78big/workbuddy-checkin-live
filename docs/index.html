@@ -875,42 +875,80 @@ function renderTrend(d){
   if(!grid) return;
   var series = (d && d.series) || {};
   var today = (d && d.today) || '';
-  // 历史只按平台记录了总余额 bal（逐日有真实起伏），按账号的逐日数据过去 7 天不存在；曲线改用平台总余额真实走势，卡内列出各账号当前余额
+  // 每个账号一张卡：曲线画该账号自己的剩余积分。
+  // 账号列表以实时列表为准（刚添加的账号历史里还没有）；
+  // 历史 accs 从 2026-12-03 起才写入，所以老账号前几天还是空的。
+  // 这种情况不造假数据：先用平台合计的真实走势顶上，
+  // 并在字幕里写清楚；等逐日快照积累到 2 个点，自动切成账号自己的曲线。
   var html = '';
   var ci = 0;
+  var maxDays = 0;
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
+    if(log.length > maxDays) maxDays = log.length;
     var accs = (state.data[k] && state.data[k].accounts) || [];
-    if(!log.length && !accs.length) return;
-    if(!log.length){
-      html += '<div class="tcell"><div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span></div>'
-        + '<div class="tempty">暂无历史数据：下一轮签到后自动生成</div></div>';
-      return;
+    if(!accs.length){
+      // 实时列表还没回来时，退回用历史里出现过的账号，免得卡片空一片
+      var seenIds = {};
+      for(var i2 = 0; i2 < log.length; i2++){
+        var l2 = (log[i2] && log[i2].accs && log[i2].accs.length) ? log[i2].accs : [];
+        for(var j2 = 0; j2 < l2.length; j2++){
+          var it2 = l2[j2];
+          if(!it2 || typeof it2 !== 'object') continue;
+          var id2 = String(it2.id || '');
+          if(id2 && !seenIds[id2]){ seenIds[id2] = 1; accs = accs.concat([{ id: id2, label: it2.label || id2 }]); }
+        }
+      }
     }
-    var vals = log.map(function(e){ return (e && typeof e.bal === 'number' && e.bal !== null) ? e.bal : null; });
-    var liveTotal = state.balTotal && state.balTotal[k];
-    if(liveTotal !== null && liveTotal !== void 0) vals.push(liveTotal);
-    var lastBal = null;
-    for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== undefined){ lastBal = vals[q]; break; } }
-    var accHtml = '';
+    if(!accs.length) return;
+    // 平台合计真实历史（bal 字段逐日记录），作为账号历史不足时的过渡曲线
+    var pfVals = log.map(function(e){ return (e && typeof e.bal === 'number') ? e.bal : null; });
     accs.forEach(function(a){
-      var v = (k === 'trae' ? a.credits : a.total);
-      accHtml += '<span class="tacct">' + esc(a.label || a.id || '') + ' <b>' + (v === null || v === void 0 ? '—' : balNum(v)) + '</b></span>';
+      var id = String(a.id || '');
+      var cur = (k === 'trae' ? a.credits : a.total);
+      if(cur === void 0) cur = null;
+      // 按账号 id 从每天的 accs 里取自己的余额
+      var own = [];
+      var hit = 0;
+      for(var i = 0; i < log.length; i++){
+        var e = log[i];
+        var list = (e && e.accs && e.accs.length) ? e.accs : [];
+        var m = null;
+        for(var j = 0; j < list.length; j++){
+          var it = list[j];
+          if(it && typeof it === 'object' && String(it.id || '') === id){ m = it; break; }
+        }
+        if(m && typeof m.bal === 'number'){ own.push(m.bal); hit++; }
+        else own.push(null);
+      }
+      if(cur !== null) own.push(cur);
+      var vals, sub;
+      if(hit >= 2){
+        vals = own;
+        sub = '近 ' + log.length + ' 天真实起伏';
+      } else {
+        vals = pfVals.slice();
+        if(state.balTotal && state.balTotal[k] !== null && state.balTotal[k] !== void 0) vals.push(state.balTotal[k]);
+        sub = '平台合计走势 · 账号明细从今天起记录';
+      }
+      var lastBal = null;
+      for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== void 0){ lastBal = vals[q]; break; } }
+      // 大数字始终用账号自己的实时余额，不跟着曲线跑
+      var big = (cur !== null) ? cur : lastBal;
+      var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+      html += '<div class="tcell acc" style="color:' + color + '">'
+        + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
+        + '<div class="tv">' + (big == null ? '—' : balNum(big)) + '<span class="u">剩余积分</span></div>'
+        + '<div class="tsub">' + sub + '</div>'
+        + trendSparkBal(vals)
+        + '<div class="taxis"><span>' + (log.length ? String(log[0].d).slice(5) : '') + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+        + '</div>';
     });
-    var color = ACC_COLORS[ci++ % ACC_COLORS.length];
-    html += '<div class="tcell acc" style="color:' + color + '">'
-      + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">平台剩余积分</span></div>'
-      + '<div class="tv">' + (lastBal == null ? '—' : balNum(lastBal)) + '<span class="u">剩余积分</span></div>'
-      + '<div class="tsub">近 ' + log.length + ' 天真实起伏</div>'
-      + trendSparkBal(vals)
-      + '<div class="taxis"><span>' + String(log[0].d).slice(5) + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
-      + (accHtml ? '<div class="taccs">' + accHtml + '</div>' : '')
-      + '</div>';
   });
   if(!html) html = '<div class="tempty">暂无账号：先在两个平台添加账号</div>';
   grid.innerHTML = html;
   if($('#trendMeta')){
-    var n = Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
+    var n = maxDays || Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
     var nt = (d && d.notify) || null;
     var tail = '';
     if(nt && nt.ts){
