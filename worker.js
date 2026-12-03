@@ -4571,7 +4571,12 @@ function trendSparkBal(vals){
   }
   if(!pts.length) return '';
   var W = 260, H = 50, PAD = 4;
-  function xAt(i){ return n <= 1 ? W / 2 : (i / (n - 1)) * W; }
+  // \u6A2A\u5750\u6807\u94FA\u6EE1\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u6570\u636E\u533A\u95F4\uFF08pts[0] \u5230 pts[\u672B] \uFF09\uFF0C
+  // \u800C\u4E0D\u662F\u7528\u5168\u5386\u53F2\u957F\u5EA6\u3002\u5426\u5219\u65B0\u8D26\u53F7\uFF0811 \u5929\u91CC\u53EA\u6709 2 \u5929\u6570\u636E\uFF09
+  // \u4F1A\u88AB\u538B\u5728\u6700\u53F3\u8FB9 10% \u7684\u5BBD\u5EA6\u91CC\uFF0C\u770B\u8D77\u6765\u5C31\u662F\u4E00\u6761\u7EC6\u7EBF\uFF0C\u8D77\u4E0D\u5230\u4EFB\u4F55\u4F5C\u7528\u3002
+  // \u6A2A\u8F74\u6807\u7B7E\u540C\u6B65\u6539\u6210\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u8D77\u6B62\u65E5\u671F\uFF0C\u4E0D\u4F5C\u5047\u3002
+  var i0 = pts[0].i, i1 = pts[pts.length - 1].i, span = i1 - i0;
+  function xAt(i){ return span <= 0 ? W / 2 : ((i - i0) / span) * W; }
   // \u56FE\u5F62\u7528 preserveAspectRatio="none" \u6A2A\u5411\u62C9\u6EE1\uFF0C\u6240\u4EE5 <circle> \u4F1A\u88AB\u62C9\u6210\u692D\u5706\u3002
   // \u6539\u7528\u96F6\u957F\u5EA6\u7EBF\u6BB5 + round \u7AEF\u5E3D\uFF0C\u5E76\u52A0 vector-effect="non-scaling-stroke"\uFF0C
   // \u5F84\u5411\u5C3A\u5BF8\u6309\u5C4F\u5E55\u50CF\u7D20\u8BA1\u7B97\uFF0C\u56E0\u6B64\u59CB\u7EC8\u662F\u6B63\u5706\u3002
@@ -4672,7 +4677,15 @@ function renderTrend(d){
       var sub;
       if(hit >= 2){
         // \u5B57\u5E55\u91CC\u7684\u5929\u6570\u7528\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u771F\u5B9E\u70B9\u6570\uFF0C\u4E0D\u80FD\u62FF\u5168\u5386\u53F2\u957F\u5EA6\uFF08\u65B0\u8D26\u53F7\u53EA\u6709 2 \u5929\u5374\u5199\u201C\u8FD1 7 \u5929\u201D\u5C31\u662F\u5047\u7684\uFF09
-        sub = '\u8FD1 ' + hit + ' \u5929\u771F\u5B9E\u8D77\u4F0F';
+        // \u4F46\u4E5F\u4E0D\u80FD\u4E00\u5F8B\u5199\u201C\u771F\u5B9E\u8D77\u4F0F\u201D\uFF1A\u4F59\u989D\u6CA1\u53D8\u5316\u65F6\u66F2\u7EBF\u662F\u5E73\u7684\uFF0C
+        // \u8BF4\u201C\u8D77\u4F0F\u201D\u5C31\u662F\u628A\u5E73\u7EBF\u8BF4\u6210\u6CE2\u52A8\uFF0C\u770B\u56FE\u7684\u4EBA\u4F1A\u4EE5\u4E3A\u6570\u636E\u51FA\u4E86\u95EE\u9898\u3002
+        var changed = false;
+        for(var i4 = 1; i4 < own.length; i4++){
+          var pv = own[i4], qv = own[i4 - 1];
+          if(pv === null || pv === void 0 || qv === null || qv === void 0) continue;
+          if(Math.abs(Number(pv) - Number(qv)) >= 0.05){ changed = true; break; }
+        }
+        sub = changed ? ('\u8FD1 ' + hit + ' \u5929\u771F\u5B9E\u8D77\u4F0F') : ('\u8FD1 ' + hit + ' \u5929 \xB7 \u4F59\u989D\u672A\u53D8');
       } else if(hit === 1){
         sub = '\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55 \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u7D2F\u79EF';
       } else {
@@ -4683,13 +4696,21 @@ function renderTrend(d){
       // \u5927\u6570\u5B57\u59CB\u7EC8\u7528\u8D26\u53F7\u81EA\u5DF1\u7684\u5B9E\u65F6\u4F59\u989D\uFF0C\u4E0D\u8DDF\u7740\u66F2\u7EBF\u8DD1
       var big = (cur !== null) ? cur : lastBal;
       var color = ACC_COLORS[ci++ % ACC_COLORS.length];
-      var firstD = (log[0] && log[0].d) ? String(log[0].d).slice(5) : '';
+      // \u6A2A\u8F74\u6807\u7B7E\u7528\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u8D77\u6B62\u65E5\u671F\uFF08\u4E0E\u66F2\u7EBF\u94FA\u6EE1\u7684\u533A\u95F4\u4E00\u81F4\uFF09\uFF0C
+      // \u4E0D\u80FD\u7528 log[0].d\uFF1A\u90A3\u662F\u5E73\u53F0\u6700\u65E9\u7684\u4E00\u5929\uFF0C\u8BE5\u8D26\u53F7\u5148\u524D\u6839\u672C\u6CA1\u6570\u636E\u3002
+      var firstD = '', lastD = today ? today.slice(5) : '';
+      for(var i3 = 0; i3 < own.length; i3++){
+        if(own[i3] !== null && own[i3] !== void 0){
+          if(!firstD) firstD = (log[i3] && log[i3].d) ? String(log[i3].d).slice(5) : '';
+          lastD = (log[i3] && log[i3].d) ? String(log[i3].d).slice(5) : lastD;
+        }
+      }
       html += '<div class="tcell acc" style="color:' + color + '">'
         + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
         + '<div class="tv">' + (big == null ? '\u2014' : esc(balNum(big))) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
         + '<div class="tsub">' + sub + '</div>'
         + trendSparkBal(vals)
-        + '<div class="taxis"><span>' + firstD + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+        + '<div class="taxis"><span>' + firstD + '</span><span>' + lastD + '</span></div>'
         + '</div>';
     });
   });
