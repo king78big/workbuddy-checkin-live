@@ -1048,9 +1048,12 @@ ${lines.join("\n")}
       lastMsg: "\u626B\u7801\u767B\u5F55\uFF0C\u5C1A\u672A\u8FD0\u884C",
       cooldownUntil: 0
     };
-    await putAccount(env, acct);
     const list = await listAccounts(env);
-    list.push({ id, label: acct.label, createdAt: acct.createdAt });
+    await putAccount(env, acct);
+    const meta = { id, label: acct.label, createdAt: acct.createdAt };
+    const at = list.findIndex((x) => x && x.id === id);
+    if (at >= 0) list[at] = { ...list[at], ...meta };
+    else list.push(meta);
     await saveIndex(env, list);
     return acct;
   }
@@ -1683,7 +1686,7 @@ var WorkBuddy = (() => {
       uid: String(uid || (prev && prev.uid) || ""),
       uin: String(uin || (prev && prev.uin) || ""),
       authMode: authMode === "token" ? "token" : "refresh",
-      accessToken: authMode === "token" ? String(accessToken || "") : (prev && prev.accessToken) || "",
+      accessToken: String(accessToken || (prev && prev.accessToken) || ""),
       accessExp: Number(accessExp) || (prev && prev.accessExp) || 0
     };
     // 顺序很重要：先读索引、再写账号。
