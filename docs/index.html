@@ -850,12 +850,19 @@ function trendSparkBal(vals){
   }
   if(arr.length < 1) return '';
   var W = 260, H = 50, PAD = 4;
+  // 图形用 preserveAspectRatio="none" 横向拉满，所以 <circle> 会被拉成椭圆。
+  // 改用零长度线段 + round 端帽，并加 vector-effect="non-scaling-stroke"，
+  // 径向尺寸按屏幕像素计算，因此始终是正圆。
+  function dot(cx, cy, r){
+    return '<line x1="' + cx + '" y1="' + cy + '" x2="' + (Number(cx) + 0.01).toFixed(2) + '" y2="' + cy + '"'
+      + ' stroke="currentColor" stroke-width="' + (r * 2) + '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
+  }
   // 单点：仅画一个起始点，提示从今天开始记录
   if(arr.length === 1){
     var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
       + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
-      + '<circle cx="' + cx + '" cy="' + cy + '" r="3.2" fill="currentColor"></circle>'
+      + dot(cx, cy, 3.2)
       + '</svg>';
   }
   var max = -Infinity, min = Infinity;
@@ -891,10 +898,11 @@ function renderTrend(d){
   var html = '';
   var ci = 0;
   var maxDays = 0;
+  var dataAcc = state.data || {};
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
     if(log.length > maxDays) maxDays = log.length;
-    var accs = (state.data[k] && state.data[k].accounts) || [];
+    var accs = (dataAcc[k] && dataAcc[k].accounts) || [];
     if(!accs.length){
       // 实时列表还没回来时，退回用历史里出现过的账号，免得卡片空一片
       var seenIds = {};
@@ -916,10 +924,11 @@ function renderTrend(d){
       // 按账号 id 从每天的 accs 里取自己的余额
       var own = [];
       var hit = 0;
-      var todayInLog = false;
+      // 记下今天在 log 里的位置（不假设它在末尾，历史万一乱序也能对得上）
+      var todayIdx = -1;
       for(var i = 0; i < log.length; i++){
         var e = log[i];
-        if(e && String(e.d || '') === String(today || '')) todayInLog = true;
+        if(e && today && String(e.d || '') === String(today)) todayIdx = i;
         var list = (e && e.accs && e.accs.length) ? e.accs : [];
         var m = null;
         for(var j = 0; j < list.length; j++){
@@ -932,7 +941,7 @@ function renderTrend(d){
       // 今天的快照已经在里面了，就用实时余额替换那一点（更新），
       // 不能再 push 一个 —— 否则同一天会出现两个点，画出来的"起伏"是假的。
       if(cur !== null){
-        if(todayInLog && own.length){ own[own.length - 1] = cur; }
+        if(todayIdx >= 0 && todayIdx < own.length){ own[todayIdx] = cur; }
         else { own.push(cur); }
       }
       // 按账号的历史从 2026-12-03 才开始记录，前几天只有 1 个点。
@@ -941,7 +950,8 @@ function renderTrend(d){
       var vals = own;
       var sub;
       if(hit >= 2){
-        sub = '近 ' + log.length + ' 天真实起伏';
+        // 字幕里的天数用该账号自己的真实点数，不能拿全历史长度（新账号只有 2 天却写"近 7 天"就是假的）
+        sub = '近 ' + hit + ' 天真实起伏';
       } else if(hit === 1){
         sub = '从今天起记录 · 每日签到后自动累积';
       } else {
@@ -952,12 +962,13 @@ function renderTrend(d){
       // 大数字始终用账号自己的实时余额，不跟着曲线跑
       var big = (cur !== null) ? cur : lastBal;
       var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+      var firstD = (log[0] && log[0].d) ? String(log[0].d).slice(5) : '';
       html += '<div class="tcell acc" style="color:' + color + '">'
         + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
-        + '<div class="tv">' + (big == null ? '—' : balNum(big)) + '<span class="u">剩余积分</span></div>'
+        + '<div class="tv">' + (big == null ? '—' : esc(balNum(big))) + '<span class="u">剩余积分</span></div>'
         + '<div class="tsub">' + sub + '</div>'
         + trendSparkBal(vals)
-        + '<div class="taxis"><span>' + (log.length ? String(log[0].d).slice(5) : '') + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+        + '<div class="taxis"><span>' + firstD + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
         + '</div>';
     });
   });
@@ -978,8 +989,11 @@ function renderTrend(d){
 var BAL_NAME = { trae:'Trae', wb:'WorkBuddy' };
 
 function balNum(v){
-  if(typeof v !== 'number') return v;
-  return Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
+  // 非数字不能原样透传：接口一旦返回字符串，
+  // 就会把 HTML 注入带进页面（账号名走了 esc，余额没走）。
+  if(typeof v !== 'number' || !isFinite(v)) return '';
+  var r = Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
+  return (r === 0 ? 0 : r);
 }
 
 function balDate(r){
@@ -1126,11 +1140,13 @@ function renderBal(d){
     var sub = p.error ? '接口报错' : '合计剩余';
 
     topHtml += '<div class="bal-chip"><div class="bk">' + BAL_NAME[k] + '</div>'
-      + '<div class="bv">' + (tot === null ? '—' : tot) + '</div>'
+      + '<div class="bv">' + (tot === null ? '—' : esc(balNum(tot))) + '</div>'
       + '<div class="bs">' + sub + '</div></div>';
     (p.rows || []).forEach(function(r){ rows.push({ pf:k, r:r }); });
   });
   top.innerHTML = topHtml;
+  // 时间戳先写，不能跟着下面的提前 return 一起被跳过
+  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('更新 ' + new Date(d.at).toTimeString().slice(0,5)) : '—';
   if(!rows.length){ list.innerHTML = '<div class="tempty">没有账号</div>'; return; }
   var html = '';
   rows.forEach(function(x){
@@ -1140,21 +1156,21 @@ function renderBal(d){
     var ex = balExpText(r);
     var packHtml = '';
     (r.packs || []).forEach(function(p){
+      if(!p || typeof p !== 'object') return;
       var pd = (p.days === null || p.days === undefined) ? '' : (p.days < 0 ? '已过期' : (p.days > 365 ? '长期' : p.days + ' 天'));
-      packHtml += '<div class="bal-pack"><span>' + esc(p.name || '积分包') + '</span><b>' + balNum(p.left) + '</b><span>' + pd + '</span></div>';
+      packHtml += '<div class="bal-pack"><span>' + esc(p.name || '积分包') + '</span><b>' + esc(balNum(p.left)) + '</b><span>' + pd + '</span></div>';
     });
     var det = packHtml ? '<div class="bal-det" hidden>' + packHtml + '</div>' : '';
     html += '<div class="bal-item">'
       + '<div class="bal-row" onclick="balToggle(this)">'
       + '<span class="bal-pf">' + BAL_NAME[x.pf] + '</span>'
       + '<span class="bal-nm" title="' + esc(r.label || '') + '">' + esc(r.label || '') + '</span>'
-      + '<span class="bal-rt">' + (val === null ? '—' : balNum(val))
+      + '<span class="bal-rt">' + (val === null ? '—' : esc(balNum(val)))
       + (val === null ? '' : '<small>剩余</small>') + '</span>'
       + '<span class="bal-ex' + ex[1] + '" title="' + esc((r.note ? r.note + ' · ' : '') + (balDate(r) ? balDate(r) + ' 到期' : '无到期信息')) + '">' + ex[0] + '</span>'
       + '</div>' + det + '</div>';
   });
   list.innerHTML = html;
-  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('更新 ' + new Date(d.at).toTimeString().slice(0,5)) : '—';
 }
 
 function loadBal(force){

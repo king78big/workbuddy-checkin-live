@@ -1687,15 +1687,17 @@ var WorkBuddy = (() => {
   }
   __name(fetchNickname, "fetchNickname");
   __name2(fetchNickname, "fetchNickname");
-  async function persistAccount(env, { refreshToken, label, accessToken, region = "cn", uid = "", uin = "", authMode = "refresh", accessExp = 0, keepId = "" }) {
+  async function persistAccount(env, { refreshToken, label, accessToken, region = "cn", uid = "", uin = "", authMode = "refresh", accessExp = 0, keepId = "", prevRefreshToken = "" }) {
     const rg = regionOf(region);
     const id = keepId || randomId(9);
-    let name = String(label ?? "").trim().slice(0, 40);
-    if (!name && accessToken) name = await fetchNickname(accessToken, rg.key);
-    if (!name) name = `${rg.key === "intl" ? "Intl" : "\u8D26\u53F7"}-${id.slice(0, 4)}`;
     // 覆盖已有账号时保留签到成绩（lastState / streak / total / totalSigned 等），
     // 否则重新导入一次就把历史清空，界面上的连签与积分会归零。
     const prev = keepId ? await getAccount(env, keepId).catch(() => null) : null;
+    // 备注名是用户自己起的，重新导入时不能拿服务端昵称把它盖掉（只在新建时取昵称）。
+    let name = String(label ?? "").trim().slice(0, 40);
+    if (!name && prev && prev.label) name = String(prev.label).slice(0, 40);
+    if (!name && accessToken) name = await fetchNickname(accessToken, rg.key);
+    if (!name) name = `${rg.key === "intl" ? "Intl" : "\u8D26\u53F7"}-${id.slice(0, 4)}`;
     const acct = {
       ...(prev || {}),
       id,
@@ -1709,9 +1711,14 @@ var WorkBuddy = (() => {
       tokenRefreshedAt: Date.now(),
       uid: String(uid || (prev && prev.uid) || ""),
       uin: String(uin || (prev && prev.uin) || ""),
-      authMode: authMode === "token" ? "token" : "refresh",
+      // 已有 refresh_token 的账号不能被「只贴了 access_token 的重导入」降级成一次性模式，
+      // 否则界面会误报「无法自动续期」，而续期能力其实还在。
+      authMode: (authMode === "token" && !(prev && prev.refreshToken && !refreshToken)) ? "token" : "refresh",
       accessToken: String(accessToken || (prev && prev.accessToken) || ""),
-      accessExp: Number(accessExp) || (prev && prev.accessExp) || 0
+      accessExp: Number(accessExp) || (prev && prev.accessExp) || 0,
+      // 留着上一次的 refresh_token：它会随每次续期轮换，
+      // 不记旧值的话，用户拿同一份 token 再导一次就认不出是同一个账号了。
+      prevRefreshToken: String(prevRefreshToken || (prev && prev.refreshToken) || "")
     };
     // 顺序很重要：先读索引、再写账号。
     // 反过来的话 listAccounts 会扫描到刚写进去的 acct: 键并自动把它补进索引，
@@ -2387,7 +2394,9 @@ var WorkBuddy = (() => {
       const at = String(auth.access_token || auth.accessToken || r.access_token || r.accessToken || r.token || "").trim();
       const rt2 = String(auth.refresh_token || auth.refreshToken || r.refresh_token || r.refreshToken || "").trim();
       if (!at && !rt2) continue;
-      if (at && at.length < 20) continue;
+      // \u53EA\u6709\u5F53 at \u77ED\u4E14\u4E5F\u6CA1\u6709 rt \u65F6\u624D\u4E22\u5F03\uFF1B
+      // \u5426\u5219\u4F1A\u628A\u201C\u53EA\u7C98\u4E86 refresh_token\u201D\u7684\u5408\u6CD5\u8D26\u53F7\u8FDE\u540C rt \u4E00\u8D77\u4E22\u6389\u3002
+      if (at && at.length < 20 && !rt2) continue;
       out.push({
         accessToken: at,
         refreshToken: rt2,
@@ -2425,7 +2434,14 @@ var WorkBuddy = (() => {
       try {
         payload = JSON.parse(txt);
       } catch {
-        payload = txt.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+        // \u591A\u884C\u8F93\u5165\u6309\u884C\u62C6\uFF1B\u4F46\u4E0D\u80FD\u62FF\u9017\u53F7\u5206\u9694 \u2014\u2014
+        // JSON \u91CC\u7684\u201C,\u201D\u4F1A\u628A\u5B83\u5207\u788E\u6210\u788E\u7247\uFF0C\u788E\u7247\u91CC\u7684 access_token
+        // \u78B0\u5DE7\u4ECD\u50CF JWT\uFF08\u542B 2 \u4E2A\u70B9\u53F7\uFF09\uFF0C\u4E8E\u662F\u88AB\u5F53\u6210\u5408\u6CD5\u8D26\u53F7\u5199\u8FDB\u5E93\u3002
+        const segs = txt.split(/[\r\n;]+/).map((s) => s.trim()).filter(Boolean);
+        if (segs.some((s) => /[{}[\]]/.test(s))) {
+          return json2({ error: "\u5185\u5BB9\u770B\u8D77\u6765\u662F JSON \u4F46\u683C\u5F0F\u6709\u8BEF\uFF08\u5982\u591A\u4F59\u9017\u53F7\uFF09\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5" }, 400);
+        }
+        payload = segs;
       }
     } else if (Array.isArray(body.accounts)) {
       payload = body.accounts;
@@ -2443,27 +2459,31 @@ var WorkBuddy = (() => {
     for (const item of list) {
       const row = { uid: item.uid, nickname: item.nickname, ok: false, msg: "", id: null };
       let tokens = null;
-      let usedRegion = region;
       // 区域由 token 自身决定：先看 JWT 的 iss，再退回请求里带的 region。
       // 不做「失败就换区」的无脑回退——CN token 打国际版会被 APISIX 网关 401（纯文本），
       // 既浪费请求，又会用后一次的错误盖掉真实原因。只有明确是网关拒绝时才换区试一次。
+      //
+      // iss 解析必须放在 rtCandidates 判断之外：否则国际版 token 一旦没有 refresh_token
+      // （或长度不足 40），primary 会永远停在默认的 cn，接着拿它去读账号信息、永久 token_dead。
+      let primary = region;
+      try {
+        const rawTok = String(item.refreshToken || item.accessToken || "");
+        const pj = rawTok.split(".");
+        if (pj.length === 3) {
+          const b64 = pj[1].replace(/-/g, "+").replace(/_/g, "/");
+          const js = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
+          const iss = String(js.iss || "");
+          if (iss.includes("workbuddy.ai")) primary = "intl";
+          else if (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com")) primary = "cn";
+        }
+      } catch {
+      }
+      // 区域提前定下来：后面即使不走续期（authMode=token），也要用对的区域读账号信息。
+      let usedRegion = primary;
       // 用户从浏览器复制出来的可能是 refresh_token，也可能只是 access_token。
       // 两种都拿来试一次续期：能刷新成功就升级成可自动续期的账号（authMode=refresh），
       // 只有都刷不动时才退成「手贴 access_token」的一次性模式。
       const rtCandidates = [item.refreshToken, item.accessToken].filter((x) => x && String(x).length > 40);
-      let primary = region;
-      if (rtCandidates.length) {
-        try {
-          const pj = String(rtCandidates[0]).split(".");
-          if (pj.length === 3) {
-            const js = JSON.parse(atob(pj[1].replace(/-/g, "+").replace(/_/g, "/")));
-            const iss = String(js.iss || "");
-            if (iss.includes("workbuddy.ai")) primary = "intl";
-            else if (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com")) primary = "cn";
-          }
-        } catch {
-        }
-      }
       for (const cand of rtCandidates) {
         try {
           tokens = await refreshTokens(cand, primary);
@@ -2505,8 +2525,19 @@ var WorkBuddy = (() => {
       const uid = item.uid || (self && self.uid) || "";
       const uin = item.uin || (self && self.uin) || "";
       let nickname = item.nickname || (self && self.nickname) || "";
+      // 查重必须用「用户粘进来的原始 token」比对。
+      // 因为 refresh 会轮换 refresh_token，用刷新后的新值去比，老账号必然匹配不上，
+      // 结果同一份 token 导一次就多一个账号。这里同时比原始输入与历史值两套。
+      const inputRt = String(item.refreshToken || "");
+      const inputAt = String(item.accessToken || "");
       // 同一批里可能重复：existingFull 会在每次成功写入后追加，保证批内去重
-      const dup = existingFull.find((a) => (uid && a.uid === uid) || (refreshToken && a.refreshToken === refreshToken) || (accessToken && a.accessToken && a.accessToken === accessToken));
+      const dup = existingFull.find((a) =>
+        (uid && a.uid === uid) ||
+        (inputRt && (a.refreshToken === inputRt || a.prevRefreshToken === inputRt)) ||
+        (refreshToken && (a.refreshToken === refreshToken || a.prevRefreshToken === refreshToken)) ||
+        (inputAt && a.accessToken && a.accessToken === inputAt) ||
+        (accessToken && a.accessToken && a.accessToken === accessToken)
+      );
       const acct = await persistAccount(env, {
         refreshToken,
         label: nickname,
@@ -2516,7 +2547,9 @@ var WorkBuddy = (() => {
         uin,
         authMode,
         accessExp,
-        keepId: dup ? dup.id : ""
+        keepId: dup ? dup.id : "",
+        // 记下轮换前的旧值，下次导入同一份原始 token 时还能认出来
+        prevRefreshToken: inputRt && inputRt !== refreshToken ? inputRt : ""
       });
       row.ok = true;
       row.id = acct.id;
@@ -2918,7 +2951,9 @@ __name2(runAll, "runAll");
 var HIST_LOG_PREFIX = "hist:log:";
 var HIST_KEEP_DAYS = 120;
 function numOr(v) {
-  if (v === null || v === void 0 || v === "") return null;
+  // \u7A7A\u767D\u4E32\u4E0D\u80FD\u5F53 0\uFF1ANumber(" ") === 0\uFF0C\u4F1A\u628A\u672A\u77E5\u4F59\u989D\u9759\u9ED8\u5F53\u6210\u96F6
+  if (v === null || v === void 0) return null;
+  if (typeof v === "string" && !v.trim()) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -3011,8 +3046,10 @@ async function snapshotHistory(env, nowTs) {
         entry.gain = round2(Math.max(numOr(prev.gain) || 0, entry.gain));
         entry.s = Math.max(numOr(prev.s) || 0, entry.s);
         entry.k = Math.max(numOr(prev.k) || 0, entry.k);
-        if (entry.bal === null && prev.bal !== null && prev.bal !== void 0) entry.bal = prev.bal;
-        if (!entry.accs.length && prev.accs && prev.accs.length) entry.accs = prev.accs;
+        // \u7C7B\u578B\u5FC5\u987B\u4E25\u683C\u68C0\u67E5\uFF1A\u53EA\u770B\u201C\u771F\u503C + length\u201D\u4F1A\u8BA9\u5B57\u7B26\u4E32 "\u200B" \u7C7B\u810F\u503C\u88AB\u5F53\u6210\u6570\u7EC4\u7EE7\u627F\u4E0B\u6765\uFF0C
+        // \u800C\u4E14\u4E00\u65E6\u8FDB\u5165 KV \u5C31\u6C38\u8FDC\u6D17\u4E0D\u6389\uFF08\u540C\u5929\u91CD\u590D\u5FEB\u7167\u4F1A\u4E00\u76F4\u628A\u5B83\u642C\u56DE\u6765\uFF09\u3002
+        if (entry.bal === null && typeof prev.bal === "number" && Number.isFinite(prev.bal)) entry.bal = prev.bal;
+        if (!entry.accs.length && Array.isArray(prev.accs) && prev.accs.length) entry.accs = prev.accs;
         log[at] = entry;
       } else {
         log.push(entry);
@@ -4531,12 +4568,19 @@ function trendSparkBal(vals){
   }
   if(arr.length < 1) return '';
   var W = 260, H = 50, PAD = 4;
+  // \u56FE\u5F62\u7528 preserveAspectRatio="none" \u6A2A\u5411\u62C9\u6EE1\uFF0C\u6240\u4EE5 <circle> \u4F1A\u88AB\u62C9\u6210\u692D\u5706\u3002
+  // \u6539\u7528\u96F6\u957F\u5EA6\u7EBF\u6BB5 + round \u7AEF\u5E3D\uFF0C\u5E76\u52A0 vector-effect="non-scaling-stroke"\uFF0C
+  // \u5F84\u5411\u5C3A\u5BF8\u6309\u5C4F\u5E55\u50CF\u7D20\u8BA1\u7B97\uFF0C\u56E0\u6B64\u59CB\u7EC8\u662F\u6B63\u5706\u3002
+  function dot(cx, cy, r){
+    return '<line x1="' + cx + '" y1="' + cy + '" x2="' + (Number(cx) + 0.01).toFixed(2) + '" y2="' + cy + '"'
+      + ' stroke="currentColor" stroke-width="' + (r * 2) + '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
+  }
   // \u5355\u70B9\uFF1A\u4EC5\u753B\u4E00\u4E2A\u8D77\u59CB\u70B9\uFF0C\u63D0\u793A\u4ECE\u4ECA\u5929\u5F00\u59CB\u8BB0\u5F55
   if(arr.length === 1){
     var cx = (W / 2).toFixed(1), cy = (H / 2).toFixed(1);
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
       + '<line x1="' + PAD + '" y1="' + (H / 2).toFixed(1) + '" x2="' + (W - PAD) + '" y2="' + (H / 2).toFixed(1) + '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>'
-      + '<circle cx="' + cx + '" cy="' + cy + '" r="3.2" fill="currentColor"></circle>'
+      + dot(cx, cy, 3.2)
       + '</svg>';
   }
   var max = -Infinity, min = Infinity;
@@ -4567,15 +4611,15 @@ function renderTrend(d){
   // \u6BCF\u4E2A\u8D26\u53F7\u4E00\u5F20\u5361\uFF1A\u66F2\u7EBF\u753B\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u5269\u4F59\u79EF\u5206\u3002
   // \u8D26\u53F7\u5217\u8868\u4EE5\u5B9E\u65F6\u5217\u8868\u4E3A\u51C6\uFF08\u521A\u6DFB\u52A0\u7684\u8D26\u53F7\u5386\u53F2\u91CC\u8FD8\u6CA1\u6709\uFF09\uFF1B
   // \u5386\u53F2 accs \u4ECE 2026-12-03 \u8D77\u624D\u5199\u5165\uFF0C\u6240\u4EE5\u8001\u8D26\u53F7\u524D\u51E0\u5929\u8FD8\u662F\u7A7A\u7684\u3002
-  // \u8FD9\u79CD\u60C5\u51B5\u4E0D\u9020\u5047\u6570\u636E\uFF1A\u5148\u7528\u5E73\u53F0\u5408\u8BA1\u7684\u771F\u5B9E\u8D70\u52BF\u9802\u4E0A\uFF0C
-  // \u5E76\u5728\u5B57\u5E55\u91CC\u5199\u6E05\u695A\uFF1B\u7B49\u9010\u65E5\u5FEB\u7167\u79EF\u7D2F\u5230 2 \u4E2A\u70B9\uFF0C\u81EA\u52A8\u5207\u6210\u8D26\u53F7\u81EA\u5DF1\u7684\u66F2\u7EBF\u3002
+  // \u8FD9\u79CD\u60C5\u51B5\u4E0D\u9020\u5047\u6570\u636E\uFF1A\u6709\u51E0\u4E2A\u70B9\u753B\u51E0\u4E2A\u70B9\uFF0C\u5B57\u5E55\u5982\u5B9E\u8BF4\u660E\u3002
   var html = '';
   var ci = 0;
   var maxDays = 0;
+  var dataAcc = state.data || {};
   ['trae','wb'].forEach(function(k){
     var log = series[k] || [];
     if(log.length > maxDays) maxDays = log.length;
-    var accs = (state.data[k] && state.data[k].accounts) || [];
+    var accs = (dataAcc[k] && dataAcc[k].accounts) || [];
     if(!accs.length){
       // \u5B9E\u65F6\u5217\u8868\u8FD8\u6CA1\u56DE\u6765\u65F6\uFF0C\u9000\u56DE\u7528\u5386\u53F2\u91CC\u51FA\u73B0\u8FC7\u7684\u8D26\u53F7\uFF0C\u514D\u5F97\u5361\u7247\u7A7A\u4E00\u7247
       var seenIds = {};
@@ -4597,10 +4641,11 @@ function renderTrend(d){
       // \u6309\u8D26\u53F7 id \u4ECE\u6BCF\u5929\u7684 accs \u91CC\u53D6\u81EA\u5DF1\u7684\u4F59\u989D
       var own = [];
       var hit = 0;
-      var todayInLog = false;
+      // \u8BB0\u4E0B\u4ECA\u5929\u5728 log \u91CC\u7684\u4F4D\u7F6E\uFF08\u4E0D\u5047\u8BBE\u5B83\u5728\u672B\u5C3E\uFF0C\u5386\u53F2\u4E07\u4E00\u4E71\u5E8F\u4E5F\u80FD\u5BF9\u5F97\u4E0A\uFF09
+      var todayIdx = -1;
       for(var i = 0; i < log.length; i++){
         var e = log[i];
-        if(e && String(e.d || '') === String(today || '')) todayInLog = true;
+        if(e && today && String(e.d || '') === String(today)) todayIdx = i;
         var list = (e && e.accs && e.accs.length) ? e.accs : [];
         var m = null;
         for(var j = 0; j < list.length; j++){
@@ -4613,7 +4658,7 @@ function renderTrend(d){
       // \u4ECA\u5929\u7684\u5FEB\u7167\u5DF2\u7ECF\u5728\u91CC\u9762\u4E86\uFF0C\u5C31\u7528\u5B9E\u65F6\u4F59\u989D\u66FF\u6362\u90A3\u4E00\u70B9\uFF08\u66F4\u65B0\uFF09\uFF0C
       // \u4E0D\u80FD\u518D push \u4E00\u4E2A \u2014\u2014 \u5426\u5219\u540C\u4E00\u5929\u4F1A\u51FA\u73B0\u4E24\u4E2A\u70B9\uFF0C\u753B\u51FA\u6765\u7684\u201C\u8D77\u4F0F\u201D\u662F\u5047\u7684\u3002
       if(cur !== null){
-        if(todayInLog && own.length){ own[own.length - 1] = cur; }
+        if(todayIdx >= 0 && todayIdx < own.length){ own[todayIdx] = cur; }
         else { own.push(cur); }
       }
       // \u6309\u8D26\u53F7\u7684\u5386\u53F2\u4ECE 2026-12-03 \u624D\u5F00\u59CB\u8BB0\u5F55\uFF0C\u524D\u51E0\u5929\u53EA\u6709 1 \u4E2A\u70B9\u3002
@@ -4622,7 +4667,8 @@ function renderTrend(d){
       var vals = own;
       var sub;
       if(hit >= 2){
-        sub = '\u8FD1 ' + log.length + ' \u5929\u771F\u5B9E\u8D77\u4F0F';
+        // \u5B57\u5E55\u91CC\u7684\u5929\u6570\u7528\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u771F\u5B9E\u70B9\u6570\uFF0C\u4E0D\u80FD\u62FF\u5168\u5386\u53F2\u957F\u5EA6\uFF08\u65B0\u8D26\u53F7\u53EA\u6709 2 \u5929\u5374\u5199\u201C\u8FD1 7 \u5929\u201D\u5C31\u662F\u5047\u7684\uFF09
+        sub = '\u8FD1 ' + hit + ' \u5929\u771F\u5B9E\u8D77\u4F0F';
       } else if(hit === 1){
         sub = '\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55 \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u7D2F\u79EF';
       } else {
@@ -4633,12 +4679,13 @@ function renderTrend(d){
       // \u5927\u6570\u5B57\u59CB\u7EC8\u7528\u8D26\u53F7\u81EA\u5DF1\u7684\u5B9E\u65F6\u4F59\u989D\uFF0C\u4E0D\u8DDF\u7740\u66F2\u7EBF\u8DD1
       var big = (cur !== null) ? cur : lastBal;
       var color = ACC_COLORS[ci++ % ACC_COLORS.length];
+      var firstD = (log[0] && log[0].d) ? String(log[0].d).slice(5) : '';
       html += '<div class="tcell acc" style="color:' + color + '">'
         + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
-        + '<div class="tv">' + (big == null ? '\u2014' : balNum(big)) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
+        + '<div class="tv">' + (big == null ? '\u2014' : esc(balNum(big))) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
         + '<div class="tsub">' + sub + '</div>'
         + trendSparkBal(vals)
-        + '<div class="taxis"><span>' + (log.length ? String(log[0].d).slice(5) : '') + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
+        + '<div class="taxis"><span>' + firstD + '</span><span>' + (today ? today.slice(5) : '') + '</span></div>'
         + '</div>';
     });
   });
@@ -4659,8 +4706,11 @@ function renderTrend(d){
 var BAL_NAME = { trae:'Trae', wb:'WorkBuddy' };
 
 function balNum(v){
-  if(typeof v !== 'number') return v;
-  return Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
+  // \u975E\u6570\u5B57\u4E0D\u80FD\u539F\u6837\u900F\u4F20\uFF1A\u63A5\u53E3\u4E00\u65E6\u8FD4\u56DE\u5B57\u7B26\u4E32\uFF0C
+  // \u5C31\u4F1A\u628A HTML \u6CE8\u5165\u5E26\u8FDB\u9875\u9762\uFF08\u8D26\u53F7\u540D\u8D70\u4E86 esc\uFF0C\u4F59\u989D\u6CA1\u8D70\uFF09\u3002
+  if(typeof v !== 'number' || !isFinite(v)) return '';
+  var r = Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
+  return (r === 0 ? 0 : r);
 }
 
 function balDate(r){
@@ -4815,11 +4865,13 @@ function renderBal(d){
     var sub = p.error ? '\u63A5\u53E3\u62A5\u9519' : '\u5408\u8BA1\u5269\u4F59';
 
     topHtml += '<div class="bal-chip"><div class="bk">' + BAL_NAME[k] + '</div>'
-      + '<div class="bv">' + (tot === null ? '\u2014' : tot) + '</div>'
+      + '<div class="bv">' + (tot === null ? '\u2014' : esc(balNum(tot))) + '</div>'
       + '<div class="bs">' + sub + '</div></div>';
     (p.rows || []).forEach(function(r){ rows.push({ pf:k, r:r }); });
   });
   top.innerHTML = topHtml;
+  // \u65F6\u95F4\u6233\u5148\u5199\uFF0C\u4E0D\u80FD\u8DDF\u7740\u4E0B\u9762\u7684\u63D0\u524D return \u4E00\u8D77\u88AB\u8DF3\u8FC7
+  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('\u66F4\u65B0 ' + new Date(d.at).toTimeString().slice(0,5)) : '\u2014';
   if(!rows.length){ list.innerHTML = '<div class="tempty">\u6CA1\u6709\u8D26\u53F7</div>'; return; }
   var html = '';
   rows.forEach(function(x){
@@ -4829,21 +4881,21 @@ function renderBal(d){
     var ex = balExpText(r);
     var packHtml = '';
     (r.packs || []).forEach(function(p){
+      if(!p || typeof p !== 'object') return;
       var pd = (p.days === null || p.days === undefined) ? '' : (p.days < 0 ? '\u5DF2\u8FC7\u671F' : (p.days > 365 ? '\u957F\u671F' : p.days + ' \u5929'));
-      packHtml += '<div class="bal-pack"><span>' + esc(p.name || '\u79EF\u5206\u5305') + '</span><b>' + balNum(p.left) + '</b><span>' + pd + '</span></div>';
+      packHtml += '<div class="bal-pack"><span>' + esc(p.name || '\u79EF\u5206\u5305') + '</span><b>' + esc(balNum(p.left)) + '</b><span>' + pd + '</span></div>';
     });
     var det = packHtml ? '<div class="bal-det" hidden>' + packHtml + '</div>' : '';
     html += '<div class="bal-item">'
       + '<div class="bal-row" onclick="balToggle(this)">'
       + '<span class="bal-pf">' + BAL_NAME[x.pf] + '</span>'
       + '<span class="bal-nm" title="' + esc(r.label || '') + '">' + esc(r.label || '') + '</span>'
-      + '<span class="bal-rt">' + (val === null ? '\u2014' : balNum(val))
+      + '<span class="bal-rt">' + (val === null ? '\u2014' : esc(balNum(val)))
       + (val === null ? '' : '<small>\u5269\u4F59</small>') + '</span>'
       + '<span class="bal-ex' + ex[1] + '" title="' + esc((r.note ? r.note + ' \xB7 ' : '') + (balDate(r) ? balDate(r) + ' \u5230\u671F' : '\u65E0\u5230\u671F\u4FE1\u606F')) + '">' + ex[0] + '</span>'
       + '</div>' + det + '</div>';
   });
   list.innerHTML = html;
-  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('\u66F4\u65B0 ' + new Date(d.at).toTimeString().slice(0,5)) : '\u2014';
 }
 
 function loadBal(force){
