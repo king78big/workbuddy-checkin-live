@@ -2258,12 +2258,18 @@ var WorkBuddy = (() => {
       const verdict = (banVerdictText(j) + " " + text).toLowerCase();
       const hitBan = BAN_MARKERS.some((m) => verdict.indexOf(m.toLowerCase()) >= 0);
       const shown = banDisplay(j);
+      let resetAt = 0;
+      if (j && typeof j === "object") {
+        const ra = Number(j.resetAt);
+        // 上游 resetAt 是秒级时间戳，也兼容毫秒
+        if (Number.isFinite(ra) && ra > 0) resetAt = Math.round(ra > 1e12 ? ra : ra * 1e3);
+      }
       if (status === 403 && code === 11140 && hitBan)
         return { state: "banned", code, msg: shown || "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528" };
       if (status === 403 && code === 11140)
         return { state: "restricted", code, msg: shown || "\u8BF7\u6C42\u88AB\u7B56\u7565\u62D2\u7EDD" };
       if (code === 14018) return { state: "exhausted", code, msg: shown || "\u79EF\u5206\u5DF2\u7528\u5C3D" };
-      if (status === 429) return { state: "rate", code, msg: shown || "\u9650\u6D41" };
+      if (status === 429) return { state: "rate", code, msg: shown || "\u9650\u6D41", resetAt };
       if (status === 200) return { state: "ok", code: 0, msg: "" };
       if (status === 401) return { state: "token_dead", code, msg: shown || "\u4EE4\u724C\u5931\u6548" };
       return { state: "unknown", code, msg: shown || "HTTP " + status };
@@ -2296,10 +2302,12 @@ var WorkBuddy = (() => {
         a.banMsg = v.msg;
         a.banCode = v.code || null;
         a.banCheckedAt = Date.now();
+        a.banResetAt = v.resetAt || null;
         await putAccount(env, a);
         row.banState = v.state;
         row.banMsg = v.msg;
         row.banCode = v.code || null;
+        row.banResetAt = v.resetAt || null;
       } catch (e) {
         row.banState = "unknown";
         row.banMsg = String((e && e.message) || e).slice(0, 160);
@@ -2751,6 +2759,7 @@ var WorkBuddy = (() => {
         // 封禁文案固定输出：旧版本写入 KV 的中英拼接旧值不再透出界面
         banMsg: a.banState === "banned" ? "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09" : (a.banMsg || ""),
         banCode: a.banCode ?? null,
+        banResetAt: a.banResetAt || null,
         banCheckedAt: a.banCheckedAt || null
         // \u6C38\u8FDC\u4E0D\u8FD4\u56DE\u4EE4\u724C\uFF0C\u8FDE\u6307\u7EB9\u90FD\u4E0D\u7ED9
       });
@@ -4020,7 +4029,7 @@ async function notifyRun(env, result) {
 }
 __name(notifyRun, "notifyRun");
 __name2(notifyRun, "notifyRun");
-var BUILD = "3.0.2";
+var BUILD = "3.0.3";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -4190,6 +4199,14 @@ var PAGE = `<!DOCTYPE html>
   .t-ok{background:var(--ok-bg);color:var(--ok)}
   .t-warn{background:var(--warn-bg);color:var(--warn)}
   .t-bad{background:var(--bad-bg);color:var(--bad)}
+  /* \u88AB\u5C01\u7981\uFF1A\u53EA\u7559\u5907\u6CE8\u6E05\u6670\uFF0C\u5176\u4F59\u5168\u90E8\u6BDB\u73BB\u7483\u6A21\u7CCA\uFF0C\u5E76\u76D6\u4E00\u679A\u7EA2\u7AE0 */
+  .list tbody tr.ban{position:relative}
+  .list tbody tr.ban td:not(.labcell){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
+    border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
+    color:var(--bad);font:700 14px/1.5 var(--mono);letter-spacing:.28em;text-indent:.28em;
+    box-shadow:inset 0 0 0 1px rgba(191,53,41,.18);opacity:.92;pointer-events:none;white-space:nowrap}
+  .washint{color:var(--bad);font-size:12.5px;margin-top:2px;font-weight:600}
   .t-idle{background:var(--idle-bg);color:var(--idle)}
   .hint{color:var(--dim);font-size:12.5px;margin-top:9px}
   code{font-family:var(--mono);font-size:11.5px;background:var(--idle-bg);color:var(--txt);padding:2px 6px;border-radius:6px}
@@ -4569,11 +4586,37 @@ function tagWb(a){
   var bad = intl ? '\u4FDD\u53F7\u5931\u8D25' : '\u7B7E\u5230\u5931\u8D25';
   // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
   if(a.banState==='banned') return '<span class="tag t-bad">\u5DF2\u5C01\u7981</span>';
+  // \u9650\u6D41/\u989D\u5EA6\u8017\u5C3D\u4E5F\u5FC5\u987B\u5728\u300C\u5DF2\u7B7E\u300D\u4E4B\u524D\u5224\u6389\uFF1A\u7B7E\u5230\u6210\u529F\u4E0D\u4EE3\u8868\u8FD8\u80FD\u7528
+  if(a.banState==='rate') return '<span class="tag t-warn">\u9650\u6D41</span>';
+  if(a.banState==='exhausted') return '<span class="tag t-bad">\u989D\u5EA6\u8017\u5C3D</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">\u4EE4\u724C\u5931\u6548</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">' + bad + '</span>';
   return '<span class="tag t-idle">' + idle + '</span>';
 }
+/* \u9650\u6D41/\u8017\u5C3D\u7684\u7EA2\u5B57\u63D0\u793A\uFF1A\u76F4\u63A5\u8BF4\u6E05\u695A\u4EC0\u4E48\u65F6\u5019\u89E3\u9650 */
+function banTimeText(ms){
+  var d = new Date(ms + 8*3600*1000).toISOString().slice(5,16);   // MM-DDTHH:MM
+  return d.slice(0,5) + ' ' + d.slice(6,11);
+}
+function banLeftText(ms){
+  var diff = ms - Date.now();
+  if(diff <= 0) return '\u968F\u65F6\u53EF\u7528';
+  var h = Math.floor(diff/3600000), mn = Math.floor(diff%3600000/60000);
+  if(h > 0) return h + ' \u5C0F\u65F6 ' + mn + ' \u5206';
+  return mn + ' \u5206\u949F';
+}
+function banHintWb(a){
+  if(a.banState==='rate'){
+    if(!a.banResetAt) return '<div class="washint">\u5DF2\u9650\u6D41\uFF0C\u7B49\u5F85\u89E3\u9664</div>';
+    return '<div class="washint">\u9650\u6D41\u81F3 ' + banTimeText(a.banResetAt)
+      + '\uFF08\u7EA6 ' + banLeftText(a.banResetAt) + '\u540E\u89E3\u9650\uFF09</div>';
+  }
+  if(a.banState==='exhausted') return '<div class="washint">\u79EF\u5206\u5DF2\u8017\u5C3D\uFF0C\u8865\u989D\u540E\u624D\u80FD\u7528</div>';
+  if(a.banState==='restricted') return '<div class="washint">\u4E0A\u6E38\u62D2\u7EDD\u8BE5\u8D26\u53F7\u8BF7\u6C42</div>';
+  return '';
+}
+
 function msgWb(a){
   if(a.banState==='banned') return '\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09';
   if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
@@ -4700,10 +4743,13 @@ function renderWb(d){
         var c4 = intl
           ? (a.total==null ? '\u2014' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
-        return '<tr>'
-          + '<td class="labcell" data-label="\u5907\u6CE8">' + labCellHtml('wb', a.id, a.label, rgn) + '</td>'
+        var isBan = a.banState === 'banned';
+        var bh = banHintWb(a);
+        return '<tr' + (isBan ? ' class="ban"' : '') + '>'
+          + '<td class="labcell" data-label="\u5907\u6CE8">' + labCellHtml('wb', a.id, a.label, rgn)
+            + (isBan ? '<span class="banstamp">\u5DF2\u5C01\u7981</span>' : '') + '</td>'
           + '<td class="st" data-label="\u72B6\u6001">' + tagWb(a)
-            + (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '') + '</td>'
+            + (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
           + '<td class="num" data-label="' + (intl ? '\u4FDD\u53F7' : '\u8FDE\u7B7E') + '">' + c3 + '</td>'
           + '<td class="num" data-label="' + (intl ? '\u4F59\u989D' : '\u672C\u671F') + '">' + c4 + '</td>'
           + '<td class="time" data-label="\u4E0A\u6B21\u8FD0\u884C">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '\u2014') + '</td>'

@@ -167,6 +167,14 @@
   .t-ok{background:var(--ok-bg);color:var(--ok)}
   .t-warn{background:var(--warn-bg);color:var(--warn)}
   .t-bad{background:var(--bad-bg);color:var(--bad)}
+  /* 被封禁：只留备注清晰，其余全部毛玻璃模糊，并盖一枚红章 */
+  .list tbody tr.ban{position:relative}
+  .list tbody tr.ban td:not(.labcell){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
+    border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
+    color:var(--bad);font:700 14px/1.5 var(--mono);letter-spacing:.28em;text-indent:.28em;
+    box-shadow:inset 0 0 0 1px rgba(191,53,41,.18);opacity:.92;pointer-events:none;white-space:nowrap}
+  .washint{color:var(--bad);font-size:12.5px;margin-top:2px;font-weight:600}
   .t-idle{background:var(--idle-bg);color:var(--idle)}
   .hint{color:var(--dim);font-size:12.5px;margin-top:9px}
   code{font-family:var(--mono);font-size:11.5px;background:var(--idle-bg);color:var(--txt);padding:2px 6px;border-radius:6px}
@@ -387,7 +395,7 @@
       <div class="brand">
         <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
         <div>
-          <div class="eyebrow">Daily Check-in <span class="ver">3.0.1</span></div>
+          <div class="eyebrow">Daily Check-in <span class="ver">3.0.3</span></div>
           <h1>签到控制台</h1>
         </div>
       </div>
@@ -546,11 +554,37 @@ function tagWb(a){
   var bad = intl ? '保号失败' : '签到失败';
   // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
   if(a.banState==='banned') return '<span class="tag t-bad">已封禁</span>';
+  // 限流/额度耗尽也必须在「已签」之前判掉：签到成功不代表还能用
+  if(a.banState==='rate') return '<span class="tag t-warn">限流</span>';
+  if(a.banState==='exhausted') return '<span class="tag t-bad">额度耗尽</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">' + bad + '</span>';
   return '<span class="tag t-idle">' + idle + '</span>';
 }
+/* 限流/耗尽的红字提示：直接说清楚什么时候解限 */
+function banTimeText(ms){
+  var d = new Date(ms + 8*3600*1000).toISOString().slice(5,16);   // MM-DDTHH:MM
+  return d.slice(0,5) + ' ' + d.slice(6,11);
+}
+function banLeftText(ms){
+  var diff = ms - Date.now();
+  if(diff <= 0) return '随时可用';
+  var h = Math.floor(diff/3600000), mn = Math.floor(diff%3600000/60000);
+  if(h > 0) return h + ' 小时 ' + mn + ' 分';
+  return mn + ' 分钟';
+}
+function banHintWb(a){
+  if(a.banState==='rate'){
+    if(!a.banResetAt) return '<div class="washint">已限流，等待解除</div>';
+    return '<div class="washint">限流至 ' + banTimeText(a.banResetAt)
+      + '（约 ' + banLeftText(a.banResetAt) + '后解限）</div>';
+  }
+  if(a.banState==='exhausted') return '<div class="washint">积分已耗尽，补额后才能用</div>';
+  if(a.banState==='restricted') return '<div class="washint">上游拒绝该账号请求</div>';
+  return '';
+}
+
 function msgWb(a){
   if(a.banState==='banned') return '账号存在异常行为，已被限制使用（上游风控）';
   if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
@@ -677,10 +711,13 @@ function renderWb(d){
         var c4 = intl
           ? (a.total==null ? '—' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label, rgn) + '</td>'
+        var isBan = a.banState === 'banned';
+        var bh = banHintWb(a);
+        return '<tr' + (isBan ? ' class="ban"' : '') + '>'
+          + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label, rgn)
+            + (isBan ? '<span class="banstamp">已封禁</span>' : '') + '</td>'
           + '<td class="st" data-label="状态">' + tagWb(a)
-            + (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '') + '</td>'
+            + (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
           + '<td class="num" data-label="' + (intl ? '保号' : '连签') + '">' + c3 + '</td>'
           + '<td class="num" data-label="' + (intl ? '余额' : '本期') + '">' + c4 + '</td>'
           + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
