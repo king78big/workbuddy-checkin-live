@@ -2167,7 +2167,155 @@ var WorkBuddy = (() => {
   const num = /* @__PURE__ */ __name2((v) => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
-  }, "num");
+  }, "num");  // ---- 封禁探测 ----
+  // billing 类接口对封禁账号照常返回 200，只有 chat 接口才会拒，
+  // 所以判封禁必须发一次最小流式请求：读到第一块就断开，几乎不耗额度。
+  const BAN_MARKERS = ["\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A", "restricted due to unusual activity"];
+  function banVerdictText(j) {
+    if (!j || typeof j !== "object") return "";
+    const parts = [];
+    for (const f of ["displayMsg", "displayTips", "msg"]) {
+      const v = j[f];
+      if (v == null) continue;
+      if (typeof v === "string") parts.push(v);
+      else if (typeof v === "object") {
+        if (v.zh) parts.push(String(v.zh));
+        if (v.en) parts.push(String(v.en));
+      }
+    }
+    return parts.join(" ").toLowerCase();
+  }
+  __name(banVerdictText, "banVerdictText");
+  function banDisplay(j) {
+    if (!j || typeof j !== "object") return "";
+    const dm = j.displayMsg;
+    if (dm && typeof dm === "object") {
+      if (dm.zh) return String(dm.zh);
+      if (dm.en) return String(dm.en);
+    } else if (typeof dm === "string" && dm.trim()) return dm.trim();
+    if (typeof j.msg === "string" && j.msg.trim() && j.msg.trim() !== "request illegal") return j.msg.trim();
+    const dt = j.displayTips;
+    if (dt && typeof dt === "object") {
+      if (dt.zh) return String(dt.zh);
+      if (dt.en) return String(dt.en);
+    }
+    return "";
+  }
+  __name(banDisplay, "banDisplay");
+  async function detectBan(at, uid, region) {
+    const rg = regionOf(region);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3e4);
+    try {
+      const headers = {
+        Authorization: `Bearer ${at}`,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        "User-Agent": "WorkBuddy/1.0",
+        "X-Domain": rg.domain,
+        "X-No-Enterprise-Id": "1",
+        "X-No-Department-Info": "1"
+      };
+      if (uid) headers["X-User-Id"] = String(uid);
+      const res = await fetch(`${rg.api}/v2/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: rg.activeModel || "deepseek-v4.1-flash",
+          messages: [{ role: "user", content: "hi" }],
+          max_tokens: 1,
+          stream: true
+        }),
+        signal: ctrl.signal
+      });
+      const status = res.status;
+      let text = "";
+      if (status === 200) {
+        try {
+          const rd = res.body && res.body.getReader();
+          if (rd) {
+            const first = await rd.read();
+            if (first && first.value) text = new TextDecoder().decode(first.value).slice(0, 400);
+            rd.cancel().catch(() => null);
+          }
+        } catch {
+        }
+      } else {
+        text = String(await res.text().catch(() => "")).slice(0, 800);
+      }
+      let j = null;
+      try {
+        j = JSON.parse(text);
+      } catch {
+      }
+      let code = 0;
+      if (j && typeof j === "object") {
+        const c1 = Number(j.code);
+        const c2 = j.error && typeof j.error === "object" ? Number(j.error.code) : NaN;
+        const c3 = j.error && j.error.data && typeof j.error.data === "object" ? Number(j.error.data.code) : NaN;
+        code = [c1, c2, c3].find((x) => Number.isFinite(x) && x !== 0) || 0;
+      }
+      const verdict = (banVerdictText(j) + " " + text).toLowerCase();
+      const hitBan = BAN_MARKERS.some((m) => verdict.indexOf(m.toLowerCase()) >= 0);
+      const shown = banDisplay(j);
+      if (status === 403 && code === 11140 && hitBan)
+        return { state: "banned", code, msg: shown || "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528" };
+      if (status === 403 && code === 11140)
+        return { state: "restricted", code, msg: shown || "\u8BF7\u6C42\u88AB\u7B56\u7565\u62D2\u7EDD" };
+      if (code === 14018) return { state: "exhausted", code, msg: shown || "\u79EF\u5206\u5DF2\u7528\u5C3D" };
+      if (status === 429) return { state: "rate", code, msg: shown || "\u9650\u6D41" };
+      if (status === 200) return { state: "ok", code: 0, msg: "" };
+      if (status === 401) return { state: "token_dead", code, msg: shown || "\u4EE4\u724C\u5931\u6548" };
+      return { state: "unknown", code, msg: shown || "HTTP " + status };
+    } catch (e) {
+      return { state: "unknown", code: 0, msg: String((e && e.message) || e).slice(0, 160) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  __name(detectBan, "detectBan");
+  __name2(detectBan, "detectBan");
+  async function handleBanCheck(request, env, onlyId) {
+    let list = await listAccounts(env);
+    if (onlyId) list = list.filter((x) => String((x && x.id) || "") === String(onlyId));
+    const out = [];
+    for (const meta of list) {
+      const a = await getAccount(env, meta.id);
+      if (!a) continue;
+      const region = regionOf(a.region).key;
+      const row = { id: a.id, label: a.label, region };
+      try {
+        const t = await ensureAccessToken(env, a, region);
+        if (t && t.refreshToken && t.refreshToken !== a.refreshToken) {
+          a.refreshToken = t.refreshToken;
+          a.tokenRefreshedAt = Date.now();
+          await putAccount(env, a);
+        }
+        const v = await detectBan(t.accessToken, a.uid || uidFromToken(t.accessToken), region);
+        a.banState = v.state;
+        a.banMsg = v.msg;
+        a.banCode = v.code || null;
+        a.banCheckedAt = Date.now();
+        await putAccount(env, a);
+        row.banState = v.state;
+        row.banMsg = v.msg;
+        row.banCode = v.code || null;
+      } catch (e) {
+        row.banState = "unknown";
+        row.banMsg = String((e && e.message) || e).slice(0, 160);
+      }
+      out.push(row);
+    }
+    return json2({
+      at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"),
+      accounts: out.length,
+      banned: out.filter((r) => r.banState === "banned").length,
+      results: out
+    });
+  }
+  __name(handleBanCheck, "handleBanCheck");
+  __name2(handleBanCheck, "handleBanCheck");
+
   async function signinOne(env, acct, { force = false } = {}) {
     const now = Date.now();
     const today = new Date(now + 8 * 3600 * 1e3).toISOString().slice(0, 10);
@@ -2598,7 +2746,12 @@ var WorkBuddy = (() => {
         authMode: a.authMode === "token" ? "token" : "refresh",
         uid: a.uid || "",
         uin: a.uin || "",
-        accessExp: a.accessExp || null
+        accessExp: a.accessExp || null,
+        banState: a.banState || "",
+        // 封禁文案固定输出：旧版本写入 KV 的中英拼接旧值不再透出界面
+        banMsg: a.banState === "banned" ? "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09" : (a.banMsg || ""),
+        banCode: a.banCode ?? null,
+        banCheckedAt: a.banCheckedAt || null
         // \u6C38\u8FDC\u4E0D\u8FD4\u56DE\u4EE4\u724C\uFF0C\u8FDE\u6307\u7EB9\u90FD\u4E0D\u7ED9
       });
     }
@@ -2744,6 +2897,7 @@ var WorkBuddy = (() => {
         if (!a.ok) return a.res;
         if (path === "/api/list" && method === "GET") return handleList(request, env);
         if (path === "/api/probe" && method === "GET") return handleProbe(request, env, url.searchParams.get("id") || "");
+        if (path === "/api/bancheck" && method === "POST") return handleBanCheck(request, env, url.searchParams.get("id") || "");
         if (path === "/api/login/start" && method === "POST") return handleLoginStart(request, env);
         if (path === "/api/login/poll" && method === "GET") return handleLoginPoll(request, env);
         if (path === "/api/login/token" && method === "POST") return handleLoginToken(request, env);
@@ -3866,7 +4020,7 @@ async function notifyRun(env, result) {
 }
 __name(notifyRun, "notifyRun");
 __name2(notifyRun, "notifyRun");
-var BUILD = "3.0.1";
+var BUILD = "3.0.2";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -4262,6 +4416,7 @@ var PAGE = `<!DOCTYPE html>
       </div>
       <div class="row">
         <span class="chip"><i class="dot"></i>\u4ECA\u65E5\u5DF2\u7B7E <b id="statAll">\u2014</b></span>
+        <span class="chip" id="statBan" style="color:var(--bad)" hidden><i class="dot"></i>\u5DF2\u5C01\u7981 <b id="banCnt">0</b></span>
         <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" title="GitHub \u4ED3\u5E93 \xB7 king78big/workbuddy-checkin-live" aria-label="GitHub \u4ED3\u5E93">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
           <span class="gh-t">GitHub</span>
@@ -4334,6 +4489,7 @@ var PAGE = `<!DOCTYPE html>
         <div class="col">
           <div class="card actions">
             <button class="pri" data-run="wb">\u7ACB\u5373\u7B7E\u5230</button>
+            <button data-bancheck="wb">\u68C0\u6D4B\u5C01\u7981</button>
             <button data-refresh="wb">\u5237\u65B0</button>
             <div class="err" id="err-wb"></div>
           </div>
@@ -4411,12 +4567,15 @@ function tagWb(a){
   var ok = intl ? '\u5DF2\u4FDD\u53F7' : '\u5DF2\u7B7E';
   var idle = intl ? '\u4ECA\u65E5\u672A\u4FDD\u53F7' : '\u4ECA\u65E5\u672A\u7B7E';
   var bad = intl ? '\u4FDD\u53F7\u5931\u8D25' : '\u7B7E\u5230\u5931\u8D25';
+  // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
+  if(a.banState==='banned') return '<span class="tag t-bad">\u5DF2\u5C01\u7981</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">\u4EE4\u724C\u5931\u6548</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">' + bad + '</span>';
   return '<span class="tag t-idle">' + idle + '</span>';
 }
 function msgWb(a){
+  if(a.banState==='banned') return '\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09';
   if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
   if(a.lastState==='token_dead') return a.lastMsg || '';
   if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
@@ -4525,6 +4684,9 @@ function renderWb(d){
   state.data.wb = d;
   $('#lastRun-wb').textContent = lastRunOf(d.accounts);
   $('#cntWb').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
+  var banCnt = d.accounts.filter(function(a){ return a.banState === 'banned'; }).length;
+  var banBox = $('#statBan');
+  if(banBox){ banBox.hidden = banCnt === 0; $('#banCnt').textContent = banCnt; }
   if(!d.accounts.length){ box.innerHTML = '<div class="empty">\u8FD8\u6CA1\u6709\u8D26\u53F7\uFF0C\u53F3\u4FA7\u626B\u7801\u6DFB\u52A0</div>'; return; }
   box.innerHTML = '<table><thead><tr><th>\u5907\u6CE8</th><th>\u72B6\u6001</th><th>\u8FDE\u7B7E / \u4FDD\u53F7</th><th>\u672C\u671F / \u4F59\u989D</th><th>\u4E0A\u6B21\u8FD0\u884C</th><th></th></tr></thead><tbody>'
     + d.accounts.map(function(a){
@@ -5327,6 +5489,23 @@ document.querySelectorAll('[data-run]').forEach(function(b){
 document.querySelectorAll('[data-refresh]').forEach(function(b){
   b.onclick = function(){ load(b.dataset.refresh); };
 });
+function banCheck(p){
+  var btn = document.querySelector('[data-bancheck="' + p + '"]');
+  var err = $('#err-' + p);
+  if(err) err.textContent = '';
+  if(btn){ btn.dataset.txt = btn.textContent; btn.disabled = true; btn.textContent = '\u68C0\u6D4B\u4E2D\u2026'; }
+  function done(){ if(btn){ btn.disabled = false; btn.textContent = btn.dataset.txt || '\u68C0\u6D4B\u5C01\u7981'; } }
+  api('/api/bancheck', { method:'POST' }).then(function(){
+    done();
+    return loadAll();
+  }).catch(function(e){
+    done();
+    if(err) err.textContent = e.message;
+  });
+}
+document.querySelectorAll('[data-bancheck]').forEach(function(b){
+  b.onclick = function(){ banCheck(b.dataset.bancheck); };
+});
 
 /* \u9875\u9762\u6302\u7740\u8FC7\u591C\u4E5F\u80FD\u81EA\u52A8\u7FFB\u7BC7\uFF1A\u53EA\u5728\u65E5\u671F\u771F\u7684\u53D8\u4E86\u624D\u91CD\u65B0\u62C9\u5217\u8868 */
 var dayMark = bjToday();
@@ -5509,7 +5688,36 @@ var worker_default = {
         const force = url.searchParams.get("force") === "1";
         const allRun = await runAll(env, url.origin, force);
         ctx.waitUntil(selfCall(env, url.origin, "/api/snapshot", {}).catch(() => null));
+        // 签到完顺手排一次封禁：每个账号一次独立调用，不占本次配额
+        ctx.waitUntil(selfCall(env, url.origin, "/api/bancheck", {}).catch(() => null));
         return json(allRun);
+      }
+      if (path === "/api/bancheck" && method === "POST") {
+        const auth = requireAdmin(request, env);
+        if (!auth.ok) return auth.res;
+        const onlyId = url.searchParams.get("id") || "";
+        const list = (await platformAccounts(WorkBuddy, wbEnv(env), env, "/wb")) || [];
+        const targets = onlyId ? list.filter((x) => String((x && x.id) || "") === String(onlyId)) : list;
+        const rows = await Promise.all(
+          targets.map(async (m) => {
+            const id = String((m && m.id) || "");
+            if (!id) return null;
+            try {
+              const d = await selfCall(env, "", "/wb/api/bancheck?id=" + encodeURIComponent(id), {});
+              const r = Array.isArray(d.results) && d.results.length ? d.results[0] : null;
+              return r || { id, label: (m && m.label) || id, banState: "unknown", banMsg: "\u65E0\u7ED3\u679C" };
+            } catch (err) {
+              return { id, label: (m && m.label) || id, banState: "unknown", banMsg: String((err && err.message) || err).slice(0, 160) };
+            }
+          })
+        );
+        const out = rows.filter(Boolean);
+        return json({
+          at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"),
+          accounts: out.length,
+          banned: out.filter((r) => r.banState === "banned").length,
+          results: out
+        });
       }
       if (path === "/api/balance" && method === "GET") {
         const auth = requireAdmin(request, env);

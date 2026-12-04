@@ -393,6 +393,7 @@
       </div>
       <div class="row">
         <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
+        <span class="chip" id="statBan" style="color:var(--bad)" hidden><i class="dot"></i>已封禁 <b id="banCnt">0</b></span>
         <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" title="GitHub 仓库 · king78big/workbuddy-checkin-live" aria-label="GitHub 仓库">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
           <span class="gh-t">GitHub</span>
@@ -465,6 +466,7 @@
         <div class="col">
           <div class="card actions">
             <button class="pri" data-run="wb">立即签到</button>
+            <button data-bancheck="wb">检测封禁</button>
             <button data-refresh="wb">刷新</button>
             <div class="err" id="err-wb"></div>
           </div>
@@ -542,12 +544,15 @@ function tagWb(a){
   var ok = intl ? '已保号' : '已签';
   var idle = intl ? '今日未保号' : '今日未签';
   var bad = intl ? '保号失败' : '签到失败';
+  // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
+  if(a.banState==='banned') return '<span class="tag t-bad">已封禁</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">' + bad + '</span>';
   return '<span class="tag t-idle">' + idle + '</span>';
 }
 function msgWb(a){
+  if(a.banState==='banned') return '账号存在异常行为，已被限制使用（上游风控）';
   if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
   if(a.lastState==='token_dead') return a.lastMsg || '';
   if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
@@ -656,6 +661,9 @@ function renderWb(d){
   state.data.wb = d;
   $('#lastRun-wb').textContent = lastRunOf(d.accounts);
   $('#cntWb').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
+  var banCnt = d.accounts.filter(function(a){ return a.banState === 'banned'; }).length;
+  var banBox = $('#statBan');
+  if(banBox){ banBox.hidden = banCnt === 0; $('#banCnt').textContent = banCnt; }
   if(!d.accounts.length){ box.innerHTML = '<div class="empty">还没有账号，右侧扫码添加</div>'; return; }
   box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>连签 / 保号</th><th>本期 / 余额</th><th>上次运行</th><th></th></tr></thead><tbody>'
     + d.accounts.map(function(a){
@@ -1445,6 +1453,23 @@ document.querySelectorAll('[data-run]').forEach(function(b){
 });
 document.querySelectorAll('[data-refresh]').forEach(function(b){
   b.onclick = function(){ load(b.dataset.refresh); };
+});
+function banCheck(p){
+  var btn = document.querySelector('[data-bancheck="' + p + '"]');
+  var err = $('#err-' + p);
+  if(err) err.textContent = '';
+  if(btn){ btn.dataset.txt = btn.textContent; btn.disabled = true; btn.textContent = '检测中…'; }
+  function done(){ if(btn){ btn.disabled = false; btn.textContent = btn.dataset.txt || '检测封禁'; } }
+  api('/api/bancheck', { method:'POST' }).then(function(){
+    done();
+    return loadAll();
+  }).catch(function(e){
+    done();
+    if(err) err.textContent = e.message;
+  });
+}
+document.querySelectorAll('[data-bancheck]').forEach(function(b){
+  b.onclick = function(){ banCheck(b.dataset.bancheck); };
 });
 
 /* 页面挂着过夜也能自动翻篇：只在日期真的变了才重新拉列表 */
