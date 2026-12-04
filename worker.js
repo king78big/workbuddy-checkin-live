@@ -2871,6 +2871,19 @@ var WorkBuddy = (() => {
     for (const meta of list) {
       const a = await getAccount(env, meta.id);
       if (!a) continue;
+      // \u9650\u6D41\u662F\u5E26\u5230\u671F\u65F6\u95F4\u7684\u4E34\u65F6\u72B6\u6001\uFF1A\u4E0A\u6E38\u89E3\u9650\u540E\u9875\u9762\u4E0D\u8BE5\u7EE7\u7EED\u6302\u7EA2\u7AE0\u3002
+      // \u5230\u70B9\u5C31\u5728\u8FD9\u91CC\u5F53\u4F5C\u6CA1\u6709\u8FD9\u4E2A\u72B6\u6001\uFF0C\u4E0D\u56DE\u5199 KV\uFF08\u907F\u514D\u6BCF\u6B21\u5217\u8868\u90FD\u5199\u76D8\uFF09\u3002
+      const banExpire = a.banState === "rate" ? (Number(a.banResetAt || 0) > 0 ? Number(a.banResetAt) : Number(a.banCheckedAt || 0) + 6 * 36e5) : 0;
+      const banStateEff = a.banState === "rate" && banExpire > 0 && banExpire <= Date.now() ? "" : (a.banState || "");
+      if (a.banState === "rate" && banStateEff === "") {
+        // \u987A\u624B\u628A\u8FC7\u671F\u7684\u9650\u6D41\u72B6\u6001\u4ECE KV \u91CC\u6D17\u6389\uFF0C\u4E0B\u6B21\u4E0D\u7528\u518D\u7B97
+        a.banState = "";
+        a.banMsg = "";
+        a.banCode = null;
+        a.banResetAt = null;
+        a.banCheckedAt = null;
+        putAccount(env, a).catch(() => null);
+      }
       out.push({
         id: a.id,
         label: a.label,
@@ -2888,12 +2901,12 @@ var WorkBuddy = (() => {
         uid: a.uid || "",
         uin: a.uin || "",
         accessExp: a.accessExp || null,
-        banState: a.banState || "",
+        banState: banStateEff,
         // 封禁文案固定输出：旧版本写入 KV 的中英拼接旧值不再透出界面
-        banMsg: a.banState === "banned" ? "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09" : (a.banMsg || ""),
-        banCode: a.banCode ?? null,
-        banResetAt: a.banResetAt || null,
-        banCheckedAt: a.banCheckedAt || null
+        banMsg: banStateEff === "banned" ? "\u8D26\u53F7\u5B58\u5728\u5F02\u5E38\u884C\u4E3A\uFF0C\u5DF2\u88AB\u9650\u5236\u4F7F\u7528\uFF08\u4E0A\u6E38\u98CE\u63A7\uFF09" : banStateEff === "" ? "" : (a.banMsg || ""),
+        banCode: banStateEff === "" ? null : (a.banCode ?? null),
+        banResetAt: banStateEff === "rate" ? (a.banResetAt || null) : null,
+        banCheckedAt: banStateEff === "" ? null : (a.banCheckedAt || null)
         // \u6C38\u8FDC\u4E0D\u8FD4\u56DE\u4EE4\u724C\uFF0C\u8FDE\u6307\u7EB9\u90FD\u4E0D\u7ED9
       });
     }
@@ -4750,6 +4763,16 @@ function msgTrae(a){
   return '';
 }
 
+/* \u9650\u6D41\u5E26\u5230\u671F\u65F6\u95F4\uFF1A\u5230\u70B9\u5C31\u8BE5\u5F53\u5B83\u4E0D\u5B58\u5728\uFF0C\u5426\u5219\u89E3\u9650\u540E\u7EA2\u7AE0\u3001\u6A21\u7CCA\u3001\u9650\u6D41\u6807\u7B7E\u5168\u90FD\u7559\u7740 */
+function banRateActive(a){
+  if(!a || a.banState !== 'rate') return false;
+  var t = Number(a.banResetAt || 0);
+  /* \u4E0A\u6E38\u5076\u5C14\u4E0D\u7ED9 resetAt\uFF0C\u90A3\u5C31\u6309\u68C0\u6D4B\u65F6\u95F4\u515C\u5E95 6 \u5C0F\u65F6\uFF0C\u514D\u5F97\u6C38\u8FDC\u6302\u7740\u9650\u6D41 */
+  if(!t) t = Number(a.banCheckedAt || 0) + 6*3600e3;
+  if(!t) return true;
+  return t > Date.now();
+}
+
 function tagWb(a){
   var intl = a.region === 'intl';
   var ok = intl ? '\u5DF2\u4FDD\u53F7' : '\u5DF2\u7B7E';
@@ -4758,7 +4781,7 @@ function tagWb(a){
   // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
   if(a.banState==='banned') return '<span class="tag t-bad">\u5DF2\u5C01\u7981</span>';
   // \u9650\u6D41/\u989D\u5EA6\u8017\u5C3D\u4E5F\u5FC5\u987B\u5728\u300C\u5DF2\u7B7E\u300D\u4E4B\u524D\u5224\u6389\uFF1A\u7B7E\u5230\u6210\u529F\u4E0D\u4EE3\u8868\u8FD8\u80FD\u7528
-  if(a.banState==='rate') return '<span class="tag t-warn">\u9650\u6D41</span>';
+  if(banRateActive(a)) return '<span class="tag t-warn">\u9650\u6D41</span>';
   if(a.banState==='exhausted') return '<span class="tag t-bad">\u989D\u5EA6\u8017\u5C3D</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">\u4EE4\u724C\u5931\u6548</span>';
@@ -4784,7 +4807,7 @@ function banLeftText(ms){
   return mn + ' \u5206\u949F';
 }
 function banHintWb(a){
-  if(a.banState==='rate'){
+  if(banRateActive(a)){
     if(!a.banResetAt) return '<div class="washint">\u5DF2\u9650\u6D41\uFF0C\u7B49\u5F85\u89E3\u9664</div>';
     return '<div class="washint">\u9650\u6D41\u81F3 ' + banTimeText(a.banResetAt)
       + '\uFF08\u7EA6 ' + banLeftText(a.banResetAt) + '\u540E\u89E3\u9650\uFF09</div>';
@@ -4921,7 +4944,7 @@ function renderWb(d){
           ? (a.total==null ? '\u2014' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
         var isBan = a.banState === 'banned';
-        var isRate = a.banState === 'rate';
+        var isRate = banRateActive(a);
         var bh = banHintWb(a);
         var stampW = isBan ? '<span class="banstamp">\u5DF2\u5C01\u7981</span>'
           : (isRate ? '<span class="banstamp warn">' + '\u5DF2\u9650\u6D41' + '</span>' : '');
@@ -5728,7 +5751,7 @@ function exReload(){
     if(w && w.accounts) w.accounts.forEach(function(a){
       var sub = '';
       if(a.banState === 'banned') sub = '已封禁';
-      else if(a.banState === 'rate') sub = '限流';
+      else if(banRateActive(a)) sub = '限流';
       else if(a.banState === 'exhausted') sub = '额度耗尽';
       else if(a.signedToday) sub = '今日已签';
       rows.push({ pf:'wb', id:String(a.id), label:a.label || a.id, sub: sub });
@@ -6060,8 +6083,15 @@ document.querySelectorAll('[data-bancheck]').forEach(function(b){
 /* \u9875\u9762\u6302\u7740\u8FC7\u591C\u4E5F\u80FD\u81EA\u52A8\u7FFB\u7BC7\uFF1A\u53EA\u5728\u65E5\u671F\u771F\u7684\u53D8\u4E86\u624D\u91CD\u65B0\u62C9\u5217\u8868 */
 var dayMark = bjToday();
 setInterval(function(){
+  if(!state.tok) return;
   var d = bjToday();
-  if(d !== dayMark){ dayMark = d; if(state.tok) loadAll(); }
+  if(d !== dayMark){ dayMark = d; loadAll(); return; }
+  /* \u9650\u6D41\u5230\u70B9\u4E86\u4E5F\u8981\u81EA\u5DF1\u6458\u6389\u7EA2\u7AE0\uFF1A\u8BA9\u670D\u52A1\u7AEF\u91CD\u65B0\u7B97\u4E00\u904D\u751F\u6548\u72B6\u6001 */
+  var wb = state.data && state.data.wb;
+  var due = !!(wb && (wb.accounts || []).some(function(a){
+    return a.banState === 'rate' && Number(a.banResetAt || 0) > 0 && Number(a.banResetAt) <= Date.now();
+  }));
+  if(due) load('wb');
 }, 60000);
 
 var saved = localStorage.getItem(PWD_KEY);

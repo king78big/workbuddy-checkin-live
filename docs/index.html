@@ -574,6 +574,16 @@ function msgTrae(a){
   return '';
 }
 
+/* \u9650\u6D41\u5E26\u5230\u671F\u65F6\u95F4\uFF1A\u5230\u70B9\u5C31\u8BE5\u5F53\u5B83\u4E0D\u5B58\u5728\uFF0C\u5426\u5219\u89E3\u9650\u540E\u7EA2\u7AE0\u3001\u6A21\u7CCA\u3001\u9650\u6D41\u6807\u7B7E\u5168\u90FD\u7559\u7740 */
+function banRateActive(a){
+  if(!a || a.banState !== 'rate') return false;
+  var t = Number(a.banResetAt || 0);
+  /* \u4E0A\u6E38\u5076\u5C14\u4E0D\u7ED9 resetAt\uFF0C\u90A3\u5C31\u6309\u68C0\u6D4B\u65F6\u95F4\u515C\u5E95 6 \u5C0F\u65F6\uFF0C\u514D\u5F97\u6C38\u8FDC\u6302\u7740\u9650\u6D41 */
+  if(!t) t = Number(a.banCheckedAt || 0) + 6*3600e3;
+  if(!t) return true;
+  return t > Date.now();
+}
+
 function tagWb(a){
   var intl = a.region === 'intl';
   var ok = intl ? '已保号' : '已签';
@@ -582,7 +592,7 @@ function tagWb(a){
   // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
   if(a.banState==='banned') return '<span class="tag t-bad">已封禁</span>';
   // 限流/额度耗尽也必须在「已签」之前判掉：签到成功不代表还能用
-  if(a.banState==='rate') return '<span class="tag t-warn">限流</span>';
+  if(banRateActive(a)) return '<span class="tag t-warn">限流</span>';
   if(a.banState==='exhausted') return '<span class="tag t-bad">额度耗尽</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
@@ -608,7 +618,7 @@ function banLeftText(ms){
   return mn + ' 分钟';
 }
 function banHintWb(a){
-  if(a.banState==='rate'){
+  if(banRateActive(a)){
     if(!a.banResetAt) return '<div class="washint">已限流，等待解除</div>';
     return '<div class="washint">限流至 ' + banTimeText(a.banResetAt)
       + '（约 ' + banLeftText(a.banResetAt) + '后解限）</div>';
@@ -745,7 +755,7 @@ function renderWb(d){
           ? (a.total==null ? '—' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
         var isBan = a.banState === 'banned';
-        var isRate = a.banState === 'rate';
+        var isRate = banRateActive(a);
         var bh = banHintWb(a);
         var stampW = isBan ? '<span class="banstamp">已封禁</span>'
           : (isRate ? '<span class="banstamp warn">' + '已限流' + '</span>' : '');
@@ -1540,7 +1550,7 @@ function exReload(){
     if(w && w.accounts) w.accounts.forEach(function(a){
       var sub = '';
       if(a.banState === 'banned') sub = '已封禁';
-      else if(a.banState === 'rate') sub = '限流';
+      else if(banRateActive(a)) sub = '限流';
       else if(a.banState === 'exhausted') sub = '额度耗尽';
       else if(a.signedToday) sub = '今日已签';
       rows.push({ pf:'wb', id:String(a.id), label:a.label || a.id, sub: sub });
@@ -1872,8 +1882,15 @@ document.querySelectorAll('[data-bancheck]').forEach(function(b){
 /* 页面挂着过夜也能自动翻篇：只在日期真的变了才重新拉列表 */
 var dayMark = bjToday();
 setInterval(function(){
+  if(!state.tok) return;
   var d = bjToday();
-  if(d !== dayMark){ dayMark = d; if(state.tok) loadAll(); }
+  if(d !== dayMark){ dayMark = d; loadAll(); return; }
+  /* 限流到点了也要自己摘掉红章：让服务端重新算一遍生效状态 */
+  var wb = state.data && state.data.wb;
+  var due = !!(wb && (wb.accounts || []).some(function(a){
+    return a.banState === 'rate' && Number(a.banResetAt || 0) > 0 && Number(a.banResetAt) <= Date.now();
+  }));
+  if(due) load('wb');
 }, 60000);
 
 var saved = localStorage.getItem(PWD_KEY);
