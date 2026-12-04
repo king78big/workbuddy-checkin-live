@@ -173,7 +173,9 @@ wrangler deploy --no-bundle
 | `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
 | `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id（`wrangler kv namespace create KV` 获取） |
 
-> 代码只使用 `env.KV` 一个绑定，脚本也只声明这一个，不再需要 `TRAE_KV` / `WB_KV`。KV 命名空间与 Secret 需先建好，详见 [INSTALL.md](INSTALL.md)。
+> 代码只使用 `env.KV` 一个 KV 绑定，不再需要 `TRAE_KV` / `WB_KV`。KV 命名空间与 Secret 需先建好，详见 [INSTALL.md](INSTALL.md)。
+>
+> 脚本除 `KV` 外还会声明 `SELF_ORIGIN`（自有域名）和 `SELF`（`service` 类型的 Service Binding，指向自己）。**这两个绑定不能省**：签到是按账号逐个分派到独立 invocation 执行的，自调用必须走 Service Binding，因为 Cloudflare 不允许一个 Worker 用 `fetch` 打自己同 zone 的域名（错误 1042）。少了它们，账号一多就会撞上单次 invocation 的 subrequest 上限（免费计划 50 次）。
 
 ```bash
 export CLOUDFLARE_API_TOKEN='<你的令牌>'
@@ -244,7 +246,18 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 
 ### KV 命名空间绑定
 
-`wrangler.toml` 只声明一个绑定：`KV`（id 留空，部署时自动创建）。代码统一走 `env.KV` 加前缀（`trae:` / `wb:`）隔离数据，不再需要 `TRAE_KV` / `WB_KV` 等额外绑定。
+`wrangler.toml` 只声明一个 KV 绑定：`KV`（id 留空，部署时自动创建）。代码统一走 `env.KV` 加前缀（`trae:` / `wb:`）隔离数据，不再需要 `TRAE_KV` / `WB_KV` 等额外绑定。
+
+### 自调用绑定（`SELF_ORIGIN` + `SELF`）
+
+除了 `KV`，还需要两个绑定：
+
+| 类型 | 名称 | 值 | 作用 |
+| --- | --- | --- | --- |
+| `plain_text` | `SELF_ORIGIN` | 例如 `https://work.king1337.xyz` | 自己的真实域名。Cron 触发时 `request.url` 的主机是 `cron.internal` 这类伪域名，直接 fetch 会失败，需要用它兜底 |
+| `service` | `SELF` | 自己的 Worker 名（如 `workbuddy-checkin`） | 自调用通道。Cloudflare 禁止 Worker 用 `fetch` 打自己同 zone 的域名（错误 1042），只能用 Service Binding |
+
+**为什么需要自调用**：账号多起来之后，单次 invocation 跑完全部账号会撞上 subrequest 上限（免费计划每次调用 50 个）。现在「全部签到」和「刷新余额」都是把每个账号分派到**独立的 invocation** 里跑，各自单独计算配额。缺了这两个绑定，分派会整体失败并退回旧的串行模式，账号一多就必然超限。
 
 ---
 
