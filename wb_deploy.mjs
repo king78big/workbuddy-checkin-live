@@ -26,6 +26,10 @@ const bindings = [
   { name: "GH_REF", type: "plain_text", text: "main" },
   { name: "GH_REPO", type: "plain_text", text: "king78big/workbuddy-daily-actions" },
   { name: "GH_WORKFLOW", type: "plain_text", text: "workbuddy.yml" },
+  // 逐账号分派时子调用要请求「自己的真实域名」，cron 里的伪域名 cron.internal 不能真 fetch
+  { name: "SELF_ORIGIN", type: "plain_text", text: "https://work.king1337.xyz" },
+  // 自调用必须走 Service Binding：Cloudflare 不允许 Worker 用 fetch 打自己同 zone 的域名（错误 1042）
+  { name: "SELF", type: "service", service: "workbuddy-checkin" },
 ];
 
 const kvBindings = {

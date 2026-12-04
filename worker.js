@@ -731,9 +731,11 @@ var Trae = (() => {
     return json2({ count: out.length, today, accounts: out });
   }
   __name(handleList, "handleList");
-  async function handleProbe(request, env) {
+  async function handleProbe(request, env, onlyId) {
     const out = [];
-    for (const meta of await listAccounts(env)) {
+    var metaList = await listAccounts(env);
+    if (onlyId) metaList = metaList.filter(function (x) { return String((x && x.id) || "") === String(onlyId); });
+    for (const meta of metaList) {
       const acct = await getAccount(env, meta.id);
       if (!acct) continue;
       const row = { id: acct.id, label: acct.label, accessExp: acct.accessExp || null };
@@ -761,8 +763,11 @@ var Trae = (() => {
   __name(handleProbe, "handleProbe");
   __name2(handleProbe, "handleProbe");
   __name2(handleList, "handleList");
-  async function handleRun(request, env, force) {
-    const list = await listAccounts(env);
+  async function handleRun(request, env, force, onlyId) {
+    let list = await listAccounts(env);
+    // \u6309\u5355\u4E2A\u8D26\u53F7\u8DD1\uFF1A\u8BA9\u8D26\u53F7\u591A\u7684\u573A\u666F\u80FD\u62C6\u6210\u591A\u6B21\u72EC\u7ACB\u8C03\u7528\uFF0C
+    // \u907F\u5F00\u5355 invocation 50 \u6B21 subrequest \u4E0A\u9650
+    if (onlyId) list = list.filter((x) => String(x && x.id || "") === String(onlyId));
     const results = [];
     for (const meta of list) {
       const a = await getAccount(env, meta.id);
@@ -1290,7 +1295,7 @@ ${lines.join("\n")}
         if (path === "/cron") {
           const c = requireCron2(request, env);
           if (!c.ok) return c.res;
-          return handleRun(request, env, false);
+          return handleRun(request, env, false, url.searchParams.get("id") || "");
         }
         if (path === "/oauth/callback" && method === "GET") return handleOauthCallback(request, env);
         if (path === "/oauth/probe" && (method === "GET" || method === "HEAD")) {
@@ -1303,12 +1308,12 @@ ${lines.join("\n")}
         if (path === "/api/login/poll" && method === "GET") return handleLoginPoll(request, env);
         if (path === "/api/login/claim" && method === "POST") return handleLoginClaim(request, env);
         if (path === "/api/list" && method === "GET") return handleList(request, env);
-        if (path === "/api/probe" && method === "GET") return handleProbe(request, env);
+        if (path === "/api/probe" && method === "GET") return handleProbe(request, env, url.searchParams.get("id") || "");
         if (path === "/api/accounts/remove" && method === "POST") return handleRemove(request, env);
         if (path === "/api/rename" && method === "POST") return handleRename(request, env);
         if (path === "/api/run" && method === "POST") {
           const force = url.searchParams.get("force") === "1";
-          return handleRun(request, env, force);
+          return handleRun(request, env, force, url.searchParams.get("id") || "");
         }
         return json2({ error: "not found" }, 404);
       } catch (e) {
@@ -2600,9 +2605,11 @@ var WorkBuddy = (() => {
     return json2({ count: out.length, accounts: out });
   }
   __name(handleList, "handleList");
-  async function handleProbe(request, env) {
+  async function handleProbe(request, env, onlyId) {
     const out = [];
-    for (const meta of await listAccounts(env)) {
+    var metaList = await listAccounts(env);
+    if (onlyId) metaList = metaList.filter(function (x) { return String((x && x.id) || "") === String(onlyId); });
+    for (const meta of metaList) {
       const acct = await getAccount(env, meta.id);
       if (!acct) continue;
       const row = { id: acct.id, label: acct.label, region: regionOf(acct.region).key, tokenRefreshedAt: acct.tokenRefreshedAt || null, authMode: acct.authMode === "token" ? "token" : "refresh" };
@@ -2688,8 +2695,11 @@ var WorkBuddy = (() => {
   }
   __name(handleRename, "handleRename");
   __name2(handleRename, "handleRename");
-  async function handleRun(request, env, force) {
-    const list = await listAccounts(env);
+  async function handleRun(request, env, force, onlyId) {
+    let list = await listAccounts(env);
+    // \u6309\u5355\u4E2A\u8D26\u53F7\u8DD1\uFF1A\u8BA9\u8D26\u53F7\u591A\u7684\u573A\u666F\u80FD\u62C6\u6210\u591A\u6B21\u72EC\u7ACB\u8C03\u7528\uFF0C
+    // \u907F\u5F00\u5355 invocation 50 \u6B21 subrequest \u4E0A\u9650
+    if (onlyId) list = list.filter((x) => String(x && x.id || "") === String(onlyId));
     const results = [];
     for (const meta of list) {
       const a = await getAccount(env, meta.id);
@@ -2727,13 +2737,13 @@ var WorkBuddy = (() => {
         if (path === "/cron") {
           const c = requireCron2(request, env);
           if (!c.ok) return c.res;
-          return handleRun(request, env, false);
+          return handleRun(request, env, false, url.searchParams.get("id") || "");
         }
         if (!path.startsWith("/api/")) return json2({ error: "not found" }, 404);
         const a = requireAdmin2(request, env);
         if (!a.ok) return a.res;
         if (path === "/api/list" && method === "GET") return handleList(request, env);
-        if (path === "/api/probe" && method === "GET") return handleProbe(request, env);
+        if (path === "/api/probe" && method === "GET") return handleProbe(request, env, url.searchParams.get("id") || "");
         if (path === "/api/login/start" && method === "POST") return handleLoginStart(request, env);
         if (path === "/api/login/poll" && method === "GET") return handleLoginPoll(request, env);
         if (path === "/api/login/token" && method === "POST") return handleLoginToken(request, env);
@@ -2741,7 +2751,7 @@ var WorkBuddy = (() => {
         if (path === "/api/rename" && method === "POST") return handleRename(request, env);
         if (path === "/api/run" && method === "POST") {
           const force = url.searchParams.get("force") === "1";
-          return handleRun(request, env, force);
+          return handleRun(request, env, force, url.searchParams.get("id") || "");
         }
         return json2({ error: "not found" }, 404);
       } catch (e) {
@@ -2888,6 +2898,115 @@ async function runPlatform(mod, env, origin, force) {
 }
 __name(runPlatform, "runPlatform");
 __name2(runPlatform, "runPlatform");
+// \u81EA\u5DF1\u7684\u516C\u5171\u57DF\u540D\u3002\u4E0D\u80FD\u7528 mod.fetch()\uFF1A\u90A3\u662F\u540C\u4E00 invocation \u5185\u7684\u51FD\u6570\u8C03\u7528\uFF0C
+// \u91CC\u9762\u6240\u6709\u4E0A\u6E38\u8BF7\u6C42\u5171\u7528\u4E00\u4EFD 50 \u6B21 subrequest \u914D\u989D\uFF0C\u8D26\u53F7\u4E00\u591A\u5C31\u4F1A\u62A5
+// "Too many subrequests by single Worker invocation"\u3002
+// \u53EA\u6709\u771F\u6B63 fetch \u56DE\u81EA\u5DF1\u7684\u57DF\u540D\u624D\u80FD\u5F00\u4E00\u6B21\u65B0 invocation\uFF0C\u5404\u81EA\u72EC\u7ACB\u8BA1\u914D\u989D\u3002
+var DEFAULT_SELF_ORIGIN = "https://work.king1337.xyz";
+function selfOrigin(env, origin) {
+  const fixed = String(env && env.SELF_ORIGIN || "").trim();
+  if (/^https?:\/\//i.test(fixed)) return fixed.replace(/\/+$/, "");
+  const o = String(origin || "").trim();
+  if (/^https?:\/\//i.test(o)) {
+    let host = "";
+    try {
+      host = new URL(o).hostname;
+    } catch {
+      host = "";
+    }
+    if (host && !/(^|\.)internal$/i.test(host)) return o.replace(/\/+$/, "");
+  }
+  return DEFAULT_SELF_ORIGIN;
+}
+__name(selfOrigin, "selfOrigin");
+__name2(selfOrigin, "selfOrigin");
+async function selfCall(env, origin, path, opts = {}) {
+  const headers = { "Content-Type": "application/json" };
+  // 两套口令都带上：下游端点可能只认 admin，也可能只认 cron
+  if (env && env.ADMIN_TOKEN) headers["X-Admin-Token"] = String(env.ADMIN_TOKEN);
+  if (env && env.CRON_SECRET) headers["X-Cron-Secret"] = String(env.CRON_SECRET);
+  const method = opts.method || "POST";
+  const init = { method, headers };
+  if (method !== "GET" && method !== "HEAD") {
+    init.body = opts.body === void 0 ? "{}" : opts.body;
+  }
+  const rel = String(path || "/");
+  const relPath = rel.charAt(0) === "/" ? rel : "/" + rel;
+  // 优先走 Service Binding：Cloudflare 不允许 Worker fetch 同 zone 上另一个 Worker 的域名（错误 1042），
+  // 只有 Service Binding 能可靠地自调用。没有绑定才退回真实域名。
+  if (env && env.SELF && typeof env.SELF.fetch === "function") {
+    const req = new Request("https://self.internal" + relPath, init);
+    const res2 = await env.SELF.fetch(req);
+    return await res2.json().catch(() => ({ error: "HTTP " + res2.status }));
+  }
+  const u = new URL(relPath, selfOrigin(env, origin) + "/");
+  const res = await fetch(u.toString(), init);
+  return await res.json().catch(() => ({ error: "HTTP " + res.status }));
+}
+__name(selfCall, "selfCall");
+__name2(selfCall, "selfCall");
+// \u9010\u8D26\u53F7\u6D3E\u53D1\u3002\u6BCF\u4E2A\u8D26\u53F7\u4E00\u6B21\u72EC\u7ACB\u8C03\u7528\uFF0C\u4E92\u4E0D\u5F71\u54CD\u914D\u989D\uFF0C
+// \u8D26\u53F7\u6570\u91CF\u589E\u957F\u4E0D\u4F1A\u518D\u628A\u6574\u4F53\u62D6\u5230 50 \u6B21\u4E0A\u9650\u3002
+async function runAllDistributed(env, origin, force) {
+  const out = {};
+  const pairs = [
+    ["trae", "/trae", Trae, traeEnv(env)],
+    ["wb", "/wb", WorkBuddy, wbEnv(env)]
+  ];
+  for (const [key, prefix, mod, e] of pairs) {
+    try {
+      const accounts = await platformAccounts(mod, e, env, prefix);
+      if (!accounts.length) {
+        out[key] = { at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"), accounts: 0, checked: 0, already: 0, failed: 0, cooling: 0, results: [] };
+        continue;
+      }
+      const settled = await Promise.all(
+        accounts.map(async (a) => {
+          const id = String(a && a.id || "");
+          if (!id) return null;
+          const q = "/api/run?id=" + encodeURIComponent(id) + (force ? "&force=1" : "");
+          try {
+            return await selfCall(env, origin, prefix + q, {});
+          } catch (err) {
+            return { error: String(err && err.message || err) };
+          }
+        })
+      );
+      const results = [];
+      const errs = [];
+      for (const r of settled) {
+        if (!r) continue;
+        if (r.error) {
+          errs.push(String(r.error));
+          continue;
+        }
+        if (Array.isArray(r.results)) for (const x of r.results) results.push(x);
+      }
+      // \u5168\u9762\u5931\u8D25\uFF08\u5982\u57DF\u540D\u4E0D\u901A\uFF09\u65F6\u9000\u56DE\u540C\u4E00 invocation \u7684\u65E7\u8DEF\u5F84\uFF0C
+      // \u5B81\u53EF\u8D26\u53F7\u591A\u65F6\u8D85\u9650\uFF0C\u4E5F\u4E0D\u80FD\u4E00\u4E2A\u90FD\u6CA1\u7B7E\u6210\u3002
+      if (!results.length && errs.length === accounts.length) {
+        out[key] = await runPlatform(mod, e, origin, force);
+        continue;
+      }
+      const failRows = errs.map((m) => ({ id: "", label: PLATFORM_LABEL[key] || key, state: "error", msg: m }));
+      const all = results.concat(failRows);
+      out[key] = {
+        at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"),
+        accounts: all.length,
+        checked: all.filter((r) => r.state === "checked").length,
+        already: all.filter((r) => r.state === "already" || r.state === "skipped").length,
+        failed: all.filter((r) => r.state === "error" || r.state === "token_dead").length,
+        cooling: all.filter((r) => r.state === "rate" || r.state === "cooldown" || r.state === "pending").length,
+        results: all
+      };
+    } catch (err) {
+      out[key] = { error: String(err && err.message || err) };
+    }
+  }
+  return out;
+}
+__name(runAllDistributed, "runAllDistributed");
+__name2(runAllDistributed, "runAllDistributed");
 function allDoneToday(result) {
   const okStates = ["checked", "already", "skipped"];
   let total = 0;
@@ -2916,16 +3035,12 @@ async function runAll(env, origin, force) {
     }
   }
   const out = {};
-  await Promise.all([
-    ["trae", Trae, traeEnv(env)],
-    ["wb", WorkBuddy, wbEnv(env)]
-  ].map(async ([key, mod, e]) => {
-    try {
-      out[key] = await runPlatform(mod, e, origin, force);
-    } catch (err) {
-      out[key] = { error: err.message || String(err) };
-    }
-  }));
+  // \u8D70\u9010\u8D26\u53F7\u5206\u6D3E\uFF08\u6BCF\u4E2A\u8D26\u53F7\u4E00\u6B21\u72EC\u7ACB invocation\uFF09\uFF0C
+  // \u800C\u4E0D\u662F mod.fetch() \u540C\u4E00\u6B21\u8C03\u7528\u5185\u8DD1\u5B8C\u6240\u6709\u8D26\u53F7\uFF08\u4F1A\u78B0 50 \u6B21 subrequest \u4E0A\u9650\uFF09\u3002
+  const distributed = await runAllDistributed(env, origin, force);
+  for (const key of ["trae", "wb"]) {
+    out[key] = distributed[key] || { error: "no result" };
+  }
   const result = {
     at: new Date(Date.now() + 8 * 36e5).toISOString().replace("Z", " +08:00"),
     ...out
@@ -2969,7 +3084,14 @@ function bjDateKey(ts) {
 }
 __name(bjDateKey, "bjDateKey");
 __name2(bjDateKey, "bjDateKey");
-async function platformAccounts(mod, e) {
+async function platformAccounts(mod, e, rootEnv, prefix) {
+  if (rootEnv && prefix) {
+    try {
+      const d = await selfCall(rootEnv, "", prefix + "/api/list", { method: "GET", body: null });
+      if (Array.isArray(d.accounts)) return d.accounts;
+    } catch {
+    }
+  }
   const req = new Request("https://hist.internal/api/list", {
     method: "GET",
     headers: { "X-Admin-Token": String(e.ADMIN_TOKEN || "") }
@@ -2997,7 +3119,7 @@ async function snapshotHistory(env, nowTs) {
   }
   for (const [key, mod, e] of pairs) {
     try {
-      const accounts = await platformAccounts(mod, e);
+      const accounts = await platformAccounts(mod, e, env, "/" + key);
       let gain = 0, bal = null, signed = 0, failures = 0, streak = 0;
       // \u6BCF\u8D26\u53F7\u7684\u5B9E\u65F6\u5269\u4F59\u4F18\u5148\u7528 balancesOf \u7684 rows.remain\uFF08\u5B57\u6BB5\u5DF2\u4FEE\u6B63\uFF09\uFF0C\u907F\u514D\u7528\u8D26\u53F7\u4E0A\u6B21\u7B7E\u5230\u65F6\u7684\u65E7\u503C
       const liveRows = balLive && balLive.platforms && balLive.platforms[key] ? (balLive.platforms[key].rows || []) : [];
@@ -3082,7 +3204,36 @@ async function recordNotifyStatus(env, result) {
 }
 __name(recordNotifyStatus, "recordNotifyStatus");
 __name2(recordNotifyStatus, "recordNotifyStatus");
-async function probePlatform(mod, e) {
+// 逐账号探测余额：先取列表，再对每个 id 发一次独立调用，
+// 避免单次 invocation 遍历全部账号时撞上 50 次 subrequest 上限。
+async function probeAll(env, prefix, mod, e) {
+  const accounts = await platformAccounts(mod, e, env, prefix);
+  if (!accounts.length) return [];
+  const settled = await Promise.all(
+    accounts.map(async (m) => {
+      const id = String((m && m.id) || "");
+      if (!id) return null;
+      try {
+        const d = await selfCall(env, "", prefix + "/api/probe?id=" + encodeURIComponent(id), { method: "GET", body: null });
+        const row = Array.isArray(d.accounts) && d.accounts.length ? d.accounts[0] : null;
+        return row || { id, label: (m && m.label) || id };
+      } catch (err) {
+        return { id, label: (m && m.label) || id, error: String((err && err.message) || err) };
+      }
+    })
+  );
+  return settled.filter(Boolean);
+}
+__name(probeAll, "probeAll");
+__name2(probeAll, "probeAll");
+async function probePlatform(mod, e, rootEnv, prefix) {
+  if (rootEnv && prefix) {
+    try {
+      const d = await selfCall(rootEnv, "", prefix + "/api/probe", { method: "GET", body: null });
+      if (Array.isArray(d.accounts)) return d.accounts;
+    } catch {
+    }
+  }
   const req = new Request("https://bal.internal/api/probe", {
     headers: { "X-Admin-Token": String(e.ADMIN_TOKEN || "") }
   });
@@ -3134,7 +3285,7 @@ async function balancesOf(env) {
   try {
     let total = 0;
     const rows = [];
-    for (const a of await probePlatform(Trae, traeEnv(env))) {
+    for (const a of await probeAll(env, "/trae", Trae, traeEnv(env))) {
       const en = a.entitle || {};
       const us = en.usage_summary || {};
       let remain = numOr(en.total_balance);
@@ -3182,7 +3333,7 @@ async function balancesOf(env) {
     let total = 0;
     const rows = [];
     const pkBase = { PageNumber: 1, PageSize: 50, Status: [0, 3], OnlyValidPeriod: true, IsDisplayTotalInfo: true, OrderBy: "endTime", SortBy: "asc" };
-    for (const a of await probePlatform(WorkBuddy, wbEnv(env))) {
+    for (const a of await probeAll(env, "/wb", WorkBuddy, wbEnv(env))) {
       const calls = a.calls || {};
       const act = (calls["/v2/billing/meter/checkin-activity-status"] || {}).data || {};
       const sum = (calls["/billing/meter/get-user-resource-summary"] || {}).data || {};
@@ -5357,7 +5508,7 @@ var worker_default = {
         if (!a.ok) return a.res;
         const force = url.searchParams.get("force") === "1";
         const allRun = await runAll(env, url.origin, force);
-        ctx.waitUntil(snapshotHistory(env).catch(() => null));
+        ctx.waitUntil(selfCall(env, url.origin, "/api/snapshot", {}).catch(() => null));
         return json(allRun);
       }
       if (path === "/api/balance" && method === "GET") {
@@ -5466,12 +5617,12 @@ var worker_default = {
       if (path === "/trae" || path === "/wb") return Response.redirect(url.origin + "/", 302);
       if (path.startsWith("/trae/")) {
         const r_trae = await Trae.fetch(repath(request, path.slice(5) || "/"), traeEnv(env), ctx);
-        if (path.endsWith("/api/run") && method === "POST") ctx.waitUntil(snapshotHistory(env).catch(() => null));
+        if (path.endsWith("/api/run") && method === "POST" && !url.searchParams.get("id")) ctx.waitUntil(snapshotHistory(env).catch(() => null));
         return r_trae;
       }
       if (path.startsWith("/wb/")) {
         const r_wb = await WorkBuddy.fetch(repath(request, path.slice(3) || "/"), wbEnv(env), ctx);
-        if (path.endsWith("/api/run") && method === "POST") ctx.waitUntil(snapshotHistory(env).catch(() => null));
+        if (path.endsWith("/api/run") && method === "POST" && !url.searchParams.get("id")) ctx.waitUntil(snapshotHistory(env).catch(() => null));
         return r_wb;
       }
       return json({ error: "not found" }, 404);
@@ -5497,7 +5648,7 @@ var worker_default = {
             const cronResult = await runAll(env, "https://cron.internal", false);
             console.log("cron done:", JSON.stringify({ at: cronResult && cronResult.at, notifyError: cronResult && cronResult.notifyError || null }));
           }
-          await snapshotHistory(env);
+          await selfCall(env, "https://cron.internal", "/api/snapshot", {});
         } catch (err) {
           console.log("cron failed:", String(err && err.message || err));
         }
