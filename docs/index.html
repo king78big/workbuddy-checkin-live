@@ -170,6 +170,10 @@
   /* 被封禁：只留备注清晰，其余全部毛玻璃模糊，并盖一枚红章 */
   .list tbody tr.ban{position:relative}
   .list tbody tr.ban td:not(.labcell){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  /* 限流/耗尽：数字列模糊，但状态格保持清晰，解限红字必须看得到 */
+  .list tbody tr.rate{position:relative}
+  .list tbody tr.rate td:not(.labcell):not(.st){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  .banstamp.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-bg);box-shadow:inset 0 0 0 1px rgba(190,124,15,.18);left:76%}
   .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
     border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
     color:var(--bad);font:700 14px/1.5 var(--mono);letter-spacing:.28em;text-indent:.28em;
@@ -395,7 +399,7 @@
       <div class="brand">
         <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
         <div>
-          <div class="eyebrow">Daily Check-in <span class="ver">3.0.3</span></div>
+          <div class="eyebrow">Daily Check-in <span class="ver">3.0.5</span></div>
           <h1>签到控制台</h1>
         </div>
       </div>
@@ -567,6 +571,12 @@ function banTimeText(ms){
   var d = new Date(ms + 8*3600*1000).toISOString().slice(5,16);   // MM-DDTHH:MM
   return d.slice(0,5) + ' ' + d.slice(6,11);
 }
+function banStampText(ms){
+  var d = new Date(ms + 8*3600*1000).toISOString().slice(0,16);   // YYYY-MM-DDTHH:MM
+  var now = new Date(Date.now() + 8*3600*1000).toISOString().slice(0,10);
+  var hm = d.slice(11,16);
+  return d.slice(0,10) === now ? hm : d.slice(5,10) + ' ' + hm;
+}
 function banLeftText(ms){
   var diff = ms - Date.now();
   if(diff <= 0) return '随时可用';
@@ -712,10 +722,12 @@ function renderWb(d){
           ? (a.total==null ? '—' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
         var isBan = a.banState === 'banned';
+        var isRate = a.banState === 'rate';
         var bh = banHintWb(a);
-        return '<tr' + (isBan ? ' class="ban"' : '') + '>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label, rgn)
-            + (isBan ? '<span class="banstamp">已封禁</span>' : '') + '</td>'
+        var stampW = isBan ? '<span class="banstamp">已封禁</span>'
+          : (isRate ? '<span class="banstamp warn">' + '已限流' + '</span>' : '');
+        return '<tr' + (isBan ? ' class="ban"' : (isRate ? ' class="rate"' : '')) + '>'
+          + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label, rgn) + stampW + '</td>'
           + '<td class="st" data-label="状态">' + tagWb(a)
             + (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
           + '<td class="num" data-label="' + (intl ? '保号' : '连签') + '">' + c3 + '</td>'

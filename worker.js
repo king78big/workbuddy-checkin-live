@@ -4029,7 +4029,7 @@ async function notifyRun(env, result) {
 }
 __name(notifyRun, "notifyRun");
 __name2(notifyRun, "notifyRun");
-var BUILD = "3.0.3";
+var BUILD = "3.0.5";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -4202,6 +4202,10 @@ var PAGE = `<!DOCTYPE html>
   /* \u88AB\u5C01\u7981\uFF1A\u53EA\u7559\u5907\u6CE8\u6E05\u6670\uFF0C\u5176\u4F59\u5168\u90E8\u6BDB\u73BB\u7483\u6A21\u7CCA\uFF0C\u5E76\u76D6\u4E00\u679A\u7EA2\u7AE0 */
   .list tbody tr.ban{position:relative}
   .list tbody tr.ban td:not(.labcell){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  /* \u9650\u6D41/\u8017\u5C3D\uFF1A\u6570\u5B57\u5217\u6A21\u7CCA\uFF0C\u4F46\u72B6\u6001\u683C\u4FDD\u6301\u6E05\u6670\uFF0C\u89E3\u9650\u7EA2\u5B57\u5FC5\u987B\u770B\u5F97\u5230 */
+  .list tbody tr.rate{position:relative}
+  .list tbody tr.rate td:not(.labcell):not(.st){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  .banstamp.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-bg);box-shadow:inset 0 0 0 1px rgba(190,124,15,.18);left:76%}
   .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
     border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
     color:var(--bad);font:700 14px/1.5 var(--mono);letter-spacing:.28em;text-indent:.28em;
@@ -4599,6 +4603,12 @@ function banTimeText(ms){
   var d = new Date(ms + 8*3600*1000).toISOString().slice(5,16);   // MM-DDTHH:MM
   return d.slice(0,5) + ' ' + d.slice(6,11);
 }
+function banStampText(ms){
+  var d = new Date(ms + 8*3600*1000).toISOString().slice(0,16);   // YYYY-MM-DDTHH:MM
+  var now = new Date(Date.now() + 8*3600*1000).toISOString().slice(0,10);
+  var hm = d.slice(11,16);
+  return d.slice(0,10) === now ? hm : d.slice(5,10) + ' ' + hm;
+}
 function banLeftText(ms){
   var diff = ms - Date.now();
   if(diff <= 0) return '\u968F\u65F6\u53EF\u7528';
@@ -4744,10 +4754,12 @@ function renderWb(d){
           ? (a.total==null ? '\u2014' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
         var isBan = a.banState === 'banned';
+        var isRate = a.banState === 'rate';
         var bh = banHintWb(a);
-        return '<tr' + (isBan ? ' class="ban"' : '') + '>'
-          + '<td class="labcell" data-label="\u5907\u6CE8">' + labCellHtml('wb', a.id, a.label, rgn)
-            + (isBan ? '<span class="banstamp">\u5DF2\u5C01\u7981</span>' : '') + '</td>'
+        var stampW = isBan ? '<span class="banstamp">\u5DF2\u5C01\u7981</span>'
+          : (isRate ? '<span class="banstamp warn">' + '\u5DF2\u9650\u6D41' + '</span>' : '');
+        return '<tr' + (isBan ? ' class="ban"' : (isRate ? ' class="rate"' : '')) + '>'
+          + '<td class="labcell" data-label="\u5907\u6CE8">' + labCellHtml('wb', a.id, a.label, rgn) + stampW + '</td>'
           + '<td class="st" data-label="\u72B6\u6001">' + tagWb(a)
             + (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
           + '<td class="num" data-label="' + (intl ? '\u4FDD\u53F7' : '\u8FDE\u7B7E') + '">' + c3 + '</td>'
