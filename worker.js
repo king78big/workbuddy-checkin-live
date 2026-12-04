@@ -497,6 +497,13 @@ var Trae = (() => {
   __name2(listAccounts, "listAccounts");
   async function saveIndex(env, list) {
     await env.TRAE_KV.put(INDEX_KEY, JSON.stringify(list));
+    // \u7D22\u5F15\u4E00\u53D8\uFF0C\u4F59\u989D\u7F13\u5B58\u548C\u5F53\u5929\u7684"\u5DF2\u5168\u90E8\u7B7E\u5230"\u6807\u8BB0\u90FD\u5FC5\u987B\u5931\u6548\uFF0C
+    // \u5426\u5219\u65B0\u52A0\u7684\u8D26\u53F7 2 \u5206\u949F\u5185\u770B\u4E0D\u5230\u4F59\u989D\u3001\u5220\u6389\u7684\u8D26\u53F7\u8FD8\u4F1A\u51FA\u73B0\u5728"\u5373\u5C06\u8FC7\u671F"\u91CC\u3002
+    if (env.ROOT_KV) {
+      await env.ROOT_KV.delete("bal:cache").catch(() => null);
+      const dk = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+      await env.ROOT_KV.delete("daydone:" + dk).catch(() => null);
+    }
   }
   __name(saveIndex, "saveIndex");
   __name2(saveIndex, "saveIndex");
@@ -679,6 +686,9 @@ var Trae = (() => {
     await env.TRAE_KV.delete(acctKey(id));
     const list = (await listAccounts(env)).filter((x) => x.id !== id);
     await saveIndex(env, list);
+    // 删账号后必须清掉余额缓存，否则「即将过期」会继续显示已删账号
+    const rk = env.ROOT_KV || null;
+    if (rk) await rk.delete("bal:cache").catch(() => null);
     return json2({ ok: true, removed: id });
   }
   __name(handleRemove, "handleRemove");
@@ -699,6 +709,40 @@ var Trae = (() => {
   }
   __name(handleRename, "handleRename");
   __name2(handleRename, "handleRename");
+  async function handleExportAccounts(request, env, onlyId) {
+    const list = await listAccounts(env);
+    const out = [];
+    for (const meta of list) {
+      if (onlyId && String(meta.id) !== String(onlyId)) continue;
+      const a = await getAccount(env, meta.id);
+      if (!a) continue;
+      // Trae 靠设备密钥签名换令牌，设备凭证缺一不可，导出必须全带上，
+      // 否则拿到文件也登不回去。
+      out.push({
+        id: a.id,
+        label: a.label,
+        refreshToken: a.refreshToken || "",
+        deviceId: a.deviceId || "",
+        machineId: a.machineId || "",
+        privateKeyPem: a.privateKeyPem || "",
+        publicKeyPem: a.publicKeyPem || "",
+        deviceName: a.deviceName || "",
+        deviceModel: a.deviceModel || "",
+        deviceBrand: a.deviceBrand || "",
+        deviceType: a.deviceType || "",
+        osInfo: a.osInfo || "",
+        osVersion: a.osVersion || "",
+        clientId: a.clientId || "",
+        platformCode: a.platformCode || "",
+        source: a.source || "",
+        createdAt: a.createdAt || null,
+        lastOkDate: a.lastOkDate || null,
+        streak: a.streak ?? null,
+        credits: a.credits ?? null
+      });
+    }
+    return json2({ platform: "trae", count: out.length, exportedAt: Date.now(), accounts: out });
+  }
   async function handleList(request, env) {
     const list = await listAccounts(env);
     const out = [];
@@ -1310,6 +1354,7 @@ ${lines.join("\n")}
         if (path === "/api/list" && method === "GET") return handleList(request, env);
         if (path === "/api/probe" && method === "GET") return handleProbe(request, env, url.searchParams.get("id") || "");
         if (path === "/api/accounts/remove" && method === "POST") return handleRemove(request, env);
+        if (path === "/api/export" && method === "POST") return handleExportAccounts(request, env, url.searchParams.get("id") || "");
         if (path === "/api/rename" && method === "POST") return handleRename(request, env);
         if (path === "/api/run" && method === "POST") {
           const force = url.searchParams.get("force") === "1";
@@ -1515,6 +1560,12 @@ var WorkBuddy = (() => {
   __name2(listAccounts, "listAccounts");
   async function saveIndex(env, list) {
     await env.WB_KV.put(INDEX_KEY, JSON.stringify(list));
+    // \u540C trae \u4FA7\uFF1A\u7D22\u5F15\u53D8\u4E86\u5C31\u8BA9\u4F59\u989D\u7F13\u5B58\u4E0E\u5F53\u5929\u7B7E\u5230\u6807\u8BB0\u4E00\u8D77\u5931\u6548\u3002
+    if (env.ROOT_KV) {
+      await env.ROOT_KV.delete("bal:cache").catch(() => null);
+      const dk = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+      await env.ROOT_KV.delete("daydone:" + dk).catch(() => null);
+    }
   }
   __name(saveIndex, "saveIndex");
   __name2(saveIndex, "saveIndex");
@@ -2281,6 +2332,88 @@ var WorkBuddy = (() => {
   }
   __name(detectBan, "detectBan");
   __name2(detectBan, "detectBan");
+  function wbJwtExpSec(token) {
+    try {
+      const part = String(token || "").split(".")[1] || "";
+      const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const j = JSON.parse(new TextDecoder().decode(bytes));
+      let v = Number(j.exp || 0) || 0;
+      if (v > 1e12) v = Math.floor(v / 1e3);
+      return v;
+    } catch {
+      return 0;
+    }
+  }
+  // 从 JWT 取任意声明：令牌导入的账号记录里可能没有 uid/昵称，
+  // 但 access_token 的 sub 就是 uid、nickname 就是账号昵称，导出时用它补齐。
+  function wbJwtClaim(token, key) {
+    try {
+      const seg = String(token || "").split(".")[1];
+      if (!seg) return "";
+      const pad = seg.replace(/-/g, "+").replace(/_/g, "/");
+      const b64 = pad + "===".slice((pad.length + 3) % 4);
+      const o = JSON.parse(atob(b64));
+      const v = o ? o[key] : "";
+      return v === void 0 || v === null ? "" : String(v);
+    } catch {
+      return "";
+    }
+  }
+  async function handleExportAccounts(request, env, onlyId) {
+    const list = await listAccounts(env);
+    const out = [];
+    const meta = [];
+    for (const meta0 of list) {
+      if (onlyId && String(meta0.id) !== String(onlyId)) continue;
+      const a = await getAccount(env, meta0.id);
+      if (!a) continue;
+      // 导出成 dsh-connect-workbuddy 插件的 transfer 格式（裸数组，每项一条凭据），
+      // 让文件能直接在插件里“导入账号”，不必再走本站的令牌登录。
+      // 契约：expiresAt 一族按毫秒；auth_raw.auth 里的同名项按秒（与桌面认证文件一致）。
+      const reg = a.region === "intl" ? "intl" : "cn";
+      const domain = reg === "intl" ? "www.workbuddy.ai" : "www.codebuddy.cn";
+      const accTok = a.accessToken || "";
+      const refTok = a.refreshToken || "";
+      const expSec = Number(a.accessExp || 0) || wbJwtExpSec(accTok);
+      const refExpSec = wbJwtExpSec(refTok);
+      // 令牌登录导入的账号记录里常常没有存 uid/uin，导出前从 JWT 补齐，
+      // 否则插件按 uid 去重会认不出是同一个号，导入后变成重复条目。
+      const jwtUid = wbJwtClaim(accTok, "sub");
+      const jwtNick = wbJwtClaim(accTok, "nickname");
+      const uidOut = String(a.uid || jwtUid || "");
+      const nickOut = a.label !== void 0 && a.label !== null && String(a.label) !== ""
+        ? String(a.label) : jwtNick;
+      const rec = {
+        access_token: accTok
+      };
+      if (refTok) rec.refresh_token = refTok;
+      if (uidOut) rec.uid = uidOut;
+      if (nickOut) rec.nickname = nickOut;
+      if (domain) rec.domain = domain;
+      if (expSec > 0) rec.expiresAt = expSec * 1e3;
+      if (refExpSec > 0) rec.refreshExpiresAt = refExpSec * 1e3;
+      rec.auth_raw = {
+        auth: {
+          accessToken: accTok,
+          refreshToken: refTok,
+          expiresAt: expSec,
+          ...refExpSec > 0 ? { refreshExpiresAt: refExpSec } : {},
+          domain
+        },
+        account: {
+          uid: uidOut,
+          ...nickOut ? { nickname: nickOut } : {},
+          ...a.uin ? { uin: String(a.uin) } : {}
+        }
+      };
+      out.push(rec);
+      meta.push({ id: a.id, label: nickOut || "", region: reg });
+    }
+    return json2({ platform: "wb", count: out.length, exportedAt: Date.now(), format: "workbuddy-transfer", accounts: out, meta });
+  }
   async function handleBanCheck(request, env, onlyId) {
     let list = await listAccounts(env);
     if (onlyId) list = list.filter((x) => String((x && x.id) || "") === String(onlyId));
@@ -2837,6 +2970,9 @@ var WorkBuddy = (() => {
     await env.WB_KV.delete(acctKey(id));
     const list = (await listAccounts(env)).filter((x) => x.id !== id);
     await saveIndex(env, list);
+    // 删账号后必须清掉余额缓存，否则「即将过期」会继续显示已删账号
+    const rk2 = env.ROOT_KV || null;
+    if (rk2) await rk2.delete("bal:cache").catch(() => null);
     return json2({ ok: true, removed: id });
   }
   __name(handleRemove, "handleRemove");
@@ -2911,6 +3047,7 @@ var WorkBuddy = (() => {
         if (path === "/api/login/poll" && method === "GET") return handleLoginPoll(request, env);
         if (path === "/api/login/token" && method === "POST") return handleLoginToken(request, env);
         if (path === "/api/remove" && method === "POST") return handleRemove(request, env);
+        if (path === "/api/export" && method === "POST") return handleExportAccounts(request, env, url.searchParams.get("id") || "");
         if (path === "/api/rename" && method === "POST") return handleRename(request, env);
         if (path === "/api/run" && method === "POST") {
           const force = url.searchParams.get("force") === "1";
@@ -2979,7 +3116,8 @@ function traeEnv(env) {
     TRAE_KV: kvFor(env, "trae:"),
     TRAE_MASTER_KEY: env.MASTER_KEY,
     ADMIN_TOKEN: env.ADMIN_TOKEN,
-    CRON_SECRET: env.CRON_SECRET
+    CRON_SECRET: env.CRON_SECRET,
+    ROOT_KV: env.KV || null
   };
 }
 __name(traeEnv, "traeEnv");
@@ -3334,7 +3472,13 @@ async function snapshotHistory(env, nowTs) {
         // \u7C7B\u578B\u5FC5\u987B\u4E25\u683C\u68C0\u67E5\uFF1A\u53EA\u770B\u201C\u771F\u503C + length\u201D\u4F1A\u8BA9\u5B57\u7B26\u4E32 "\u200B" \u7C7B\u810F\u503C\u88AB\u5F53\u6210\u6570\u7EC4\u7EE7\u627F\u4E0B\u6765\uFF0C
         // \u800C\u4E14\u4E00\u65E6\u8FDB\u5165 KV \u5C31\u6C38\u8FDC\u6D17\u4E0D\u6389\uFF08\u540C\u5929\u91CD\u590D\u5FEB\u7167\u4F1A\u4E00\u76F4\u628A\u5B83\u642C\u56DE\u6765\uFF09\u3002
         if (entry.bal === null && typeof prev.bal === "number" && Number.isFinite(prev.bal)) entry.bal = prev.bal;
-        if (!entry.accs.length && Array.isArray(prev.accs) && prev.accs.length) entry.accs = prev.accs;
+        // \u7EE7\u627F\u540C\u4E00\u5929\u66F4\u65E9\u7684 accs \u65F6\u5FC5\u987B\u6309\u5F53\u524D\u8D26\u53F7\u88C1\u526A\uFF1A
+        // \u5426\u5219\u5220\u5149\u8D26\u53F7\u540E\u5FEB\u7167\u4F1A\u628A\u542B\u5DF2\u5220\u8D26\u53F7\u7684\u65E7 accs \u642C\u56DE\u6765\uFF0C
+        // \u8D8B\u52BF\u56FE\u5C31\u4F1A\u7ED9\u5DF2\u5220\u8D26\u53F7\u7EED\u547D\u5230 120 \u5929\u3002
+        if (!entry.accs.length && Array.isArray(prev.accs) && prev.accs.length) {
+          const curIds = new Set(accounts.map((x) => String((x && x.id) || "")));
+          entry.accs = prev.accs.filter((x) => x && curIds.has(String(x.id || "")));
+        }
         log[at] = entry;
       } else {
         log.push(entry);
@@ -4029,7 +4173,7 @@ async function notifyRun(env, result) {
 }
 __name(notifyRun, "notifyRun");
 __name2(notifyRun, "notifyRun");
-var BUILD = "3.0.5";
+var BUILD = "3.0.6";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -4201,10 +4345,13 @@ var PAGE = `<!DOCTYPE html>
   .t-bad{background:var(--bad-bg);color:var(--bad)}
   /* \u88AB\u5C01\u7981\uFF1A\u53EA\u7559\u5907\u6CE8\u6E05\u6670\uFF0C\u5176\u4F59\u5168\u90E8\u6BDB\u73BB\u7483\u6A21\u7CCA\uFF0C\u5E76\u76D6\u4E00\u679A\u7EA2\u7AE0 */
   .list tbody tr.ban{position:relative}
-  .list tbody tr.ban td:not(.labcell){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
-  /* \u9650\u6D41/\u8017\u5C3D\uFF1A\u6570\u5B57\u5217\u6A21\u7CCA\uFF0C\u4F46\u72B6\u6001\u683C\u4FDD\u6301\u6E05\u6670\uFF0C\u89E3\u9650\u7EA2\u5B57\u5FC5\u987B\u770B\u5F97\u5230 */
+  .list tbody tr.ban td:not(.labcell):not(.ops){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  /* \u9650\u6D41/\u8017\u5C3D\uFF1A\u6570\u5B57\u5217\u6A21\u7CCA\uFF0C\u4F46\u72B6\u6001\u683C\u4E0E\u64CD\u4F5C\u5217\u4FDD\u6301\u6E05\u6670\uFF0C\u89E3\u9650\u7EA2\u5B57\u548C\u5220\u9664\u952E\u5FC5\u987B\u80FD\u770B\u80FD\u70B9 */
   .list tbody tr.rate{position:relative}
-  .list tbody tr.rate td:not(.labcell):not(.st){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  .list tbody tr.rate td:not(.labcell):not(.st):not(.ops){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+  /* \u64CD\u4F5C\u5217\u6C38\u8FDC\u6E05\u6670\u53EF\u70B9\uFF1A\u6A21\u7CCA\u53EA\u662F\u89C6\u89C9\u906E\u853D\uFF0C\u4E0D\u80FD\u628A\u5220\u9664\u6309\u94AE\u4E5F\u4E00\u8D77\u5E9F\u6389 */
+  .list tbody tr.ban td.ops,
+  .list tbody tr.rate td.ops{filter:none;opacity:1;user-select:auto;position:relative;z-index:5}
   .banstamp.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-bg);box-shadow:inset 0 0 0 1px rgba(190,124,15,.18);left:76%}
   .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
     border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
@@ -4297,6 +4444,24 @@ var PAGE = `<!DOCTYPE html>
   .nv-foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
   .nv-foot button{padding:8px 16px;font-size:13px}
   .nv-msg{flex:1;font-size:12px;color:var(--dim);min-height:16px}
+
+  /* EXPORT */
+  .ex-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .ex-tools button{padding:5px 11px;font-size:12px;border-radius:8px;box-shadow:none}
+  .ex-tools .ex-cnt{margin-left:auto;font-size:12px;color:var(--dim)}
+  .ex-list{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:min(38vh,320px);background:var(--surface-2)}
+  .ex-row{display:flex;align-items:center;gap:9px;padding:8px 11px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+  .ex-row:last-child{border-bottom:0}
+  .ex-row:hover{background:var(--surface)}
+  .ex-row input{width:15px;height:15px;flex:none;accent-color:var(--pri);cursor:pointer}
+  .ex-pf{flex:none;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:2px 6px;border-radius:5px;
+    background:var(--surface);border:1px solid var(--line);color:var(--dim);text-transform:uppercase}
+  .ex-lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ex-sub{flex:none;font-size:11.5px;color:var(--dim)}
+  .ex-mode{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 2px;font-size:13px}
+  .ex-mode label{display:flex;align-items:center;gap:7px;cursor:pointer}
+  .ex-mode input{width:15px;height:15px;accent-color:var(--pri);cursor:pointer}
+  .ex-empty{padding:22px;text-align:center;font-size:12.5px;color:var(--dim)}
 
   /* TREND */
   .trend{margin-bottom:18px}
@@ -4443,9 +4608,11 @@ var PAGE = `<!DOCTYPE html>
           <span class="gh-t">GitHub</span>
         </a>
         <button id="runAll" class="pri">\u5168\u90E8\u7B7E\u5230</button>
+        <button id="exportBtn" title="\u628A\u5168\u90E8\u8D26\u53F7\u5BFC\u51FA\u6210 JSON \u6587\u4EF6\uFF08\u53EF\u539F\u6837\u518D\u5BFC\u5165\uFF09">\u5BFC\u51FA\u8D26\u53F7</button>
         <button id="notifyOpen" title="\u914D\u7F6E\u7B7E\u5230\u7ED3\u679C\u901A\u77E5">\u901A\u77E5</button>
         <button id="logout">\u9000\u51FA\u767B\u5F55</button>
       </div>
+      <div class="hint" id="exportTip" hidden style="margin-top:8px"></div>
     </header>
 
     <section class="card bal">
@@ -4719,7 +4886,7 @@ function renderTrae(d){
           + '<td class="num" data-label="\u672C\u6B21">' + gain + '</td>'
           + '<td class="num" data-label="\u4F59\u989D">' + fmt(a.credits) + '</td>'
           + '<td class="time" data-label="\u4E0A\u6B21\u8FD0\u884C">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '\u2014') + '</td>'
-          + '<td data-label="\u64CD\u4F5C"><button data-del="trae|' + esc(a.id) + '">\u5220\u9664</button></td>'
+          + '<td class="ops" data-label="\u64CD\u4F5C"><button data-del="trae|' + esc(a.id) + '">\u5220\u9664</button></td>'
           + '</tr>';
       }).join('') + '</tbody></table>'
     + '<div class="thint">\u70B9\u8D26\u53F7\u540D\u6216\u53F3\u8FB9\u7684\u94C5\u7B14\uFF0C\u53EF\u4EE5\u6539\u5907\u6CE8</div>';
@@ -4765,7 +4932,7 @@ function renderWb(d){
           + '<td class="num" data-label="' + (intl ? '\u4FDD\u53F7' : '\u8FDE\u7B7E') + '">' + c3 + '</td>'
           + '<td class="num" data-label="' + (intl ? '\u4F59\u989D' : '\u672C\u671F') + '">' + c4 + '</td>'
           + '<td class="time" data-label="\u4E0A\u6B21\u8FD0\u884C">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '\u2014') + '</td>'
-          + '<td data-label="\u64CD\u4F5C"><button data-del="wb|' + esc(a.id) + '">\u5220\u9664</button></td>'
+          + '<td class="ops" data-label="\u64CD\u4F5C"><button data-del="wb|' + esc(a.id) + '">\u5220\u9664</button></td>'
           + '</tr>';
       }).join('') + '</tbody></table>'
     + '<div class="thint">\u70B9\u8D26\u53F7\u540D\u6216\u53F3\u8FB9\u7684\u94C5\u7B14\uFF0C\u53EF\u4EE5\u6539\u5907\u6CE8\uFF1B\u56FD\u9645\u7248\u6BCF\u5929\u53D1\u4E00\u53E5\u8BDD\u4FDD\u6D3B\uFF08\u6BCF\u65E5\u6D3B\u8DC3\u5956\u52B1\uFF09</div>';
@@ -4824,7 +4991,11 @@ function bindDel(){
       if(!confirm('\u5220\u9664\u8FD9\u4E2A\u8D26\u53F7\uFF1F')) return;
       var url = API_URL.remove[p];
       api(url, { method:'POST', body: JSON.stringify({ id:id }) })
-        .then(function(){ return load(p); })
+        .then(function(){
+          // \u5220\u5B8C\u5FC5\u987B\u8FDE\u5E26\u4F59\u989D\u4E0E\u8D8B\u52BF\u4E00\u8D77\u5237\u65B0\uFF0C\u5426\u5219\u300C\u5373\u5C06\u8FC7\u671F\u300D\u548C\u8D8B\u52BF\u5361\u7247\u4F1A\u7559\u7740\u5DF2\u5220\u8D26\u53F7
+          loadBal(true); loadTrend();
+          return load(p);
+        })
         .catch(function(e){ showErr(p, e); });
     };
   });
@@ -5000,7 +5171,10 @@ function renderTrend(d){
     var log = series[k] || [];
     if(log.length > maxDays) maxDays = log.length;
     var accs = (dataAcc[k] && dataAcc[k].accounts) || [];
-    if(!accs.length){
+    // \u53EA\u6709"\u5217\u8868\u8FD8\u6CA1\u52A0\u8F7D"\u624D\u56DE\u9000\u5386\u53F2\u3002\u5217\u8868\u5DF2\u52A0\u8F7D\u4F46\u4E3A\u7A7A = \u8D26\u53F7\u5168\u5220\u5149\u4E86\uFF0C
+    // \u8FD9\u65F6\u56DE\u9000\u5386\u53F2\u4F1A\u628A\u5DF2\u5220\u8D26\u53F7\u590D\u6D3B\u6210\u8D8B\u52BF\u5361\uFF0C\u5FC5\u987B\u4EC0\u4E48\u90FD\u4E0D\u753B\u3002
+    var loaded = !!(dataAcc[k] && Array.isArray(dataAcc[k].accounts));
+    if(!loaded){
       // \u5B9E\u65F6\u5217\u8868\u8FD8\u6CA1\u56DE\u6765\u65F6\uFF0C\u9000\u56DE\u7528\u5386\u53F2\u91CC\u51FA\u73B0\u8FC7\u7684\u8D26\u53F7\uFF0C\u514D\u5F97\u5361\u7247\u7A7A\u4E00\u7247
       var seenIds = {};
       for(var i2 = 0; i2 < log.length; i2++){
@@ -5129,6 +5303,16 @@ function balExpText(r){
   return ['\u2014', ''];
 }
 
+// \u5F53\u524D\u5B9E\u65F6\u8D26\u53F7 id \u96C6\u5408\uFF1A\u7528\u4E8E\u8FC7\u6EE4\u300C\u4F59\u989D\u7F13\u5B58 / \u5386\u53F2\u5FEB\u7167\u300D\u91CC\u5DF2\u5220\u8D26\u53F7\u7684\u6B8B\u7559\u6570\u636E\u3002
+// \u8FD4\u56DE null \u8868\u793A\u5B9E\u65F6\u5217\u8868\u8FD8\u6CA1\u56DE\u6765\uFF0C\u6B64\u65F6\u4E0D\u8FC7\u6EE4\uFF0C\u907F\u514D\u628A\u771F\u5B9E\u8D26\u53F7\u4E5F\u8BEF\u5220\u3002
+function aliveIds(k){
+  var d = state.data && state.data[k];
+  if(!d || !Array.isArray(d.accounts)) return null;
+  var m = {};
+  d.accounts.forEach(function(a){ if(a && a.id) m[String(a.id)] = 1; });
+  return m;
+}
+
 function balToggle(el){
   var det = el && el.nextElementSibling;
   if(det && det.className === 'bal-det') det.hidden = !det.hidden;
@@ -5154,8 +5338,11 @@ function renderExpiry(d){
   var packs = [];
   ['trae','wb'].forEach(function(k){
     var p = pf[k] || {};
+    var alive = aliveIds(k);
     (p.rows || []).forEach(function(r){
       if(!r || r.err) return;
+      // \u5DF2\u5220\u8D26\u53F7\u7684\u6B8B\u7559\u884C\u4E0D\u80FD\u8FDB\u300C\u5373\u5C06\u8FC7\u671F\u300D
+      if(alive && r.id && !alive[String(r.id)]) return;
       var list = Array.isArray(r.packs) ? r.packs : [];
       if(!list.length && typeof r.remain === 'number' && r.remain > 0
          && typeof r.days === 'number'){
@@ -5263,7 +5450,17 @@ function renderBal(d){
     topHtml += '<div class="bal-chip"><div class="bk">' + BAL_NAME[k] + '</div>'
       + '<div class="bv">' + (tot === null ? '\u2014' : esc(balNum(tot))) + '</div>'
       + '<div class="bs">' + sub + '</div></div>';
-    (p.rows || []).forEach(function(r){ rows.push({ pf:k, r:r }); });
+    var alive = aliveIds(k);
+    var kept = (p.rows || []).filter(function(r){
+      return !(alive && r && r.id && !alive[String(r.id)]);
+    });
+    // \u8FC7\u6EE4\u6389\u5DF2\u5220\u8D26\u53F7\u540E\uFF0C\u5408\u8BA1\u8981\u8DDF\u7740\u91CD\u7B97\uFF0C\u5426\u5219\u5927\u6570\u5B57\u4F1A\u865A\u9AD8
+    if(kept.length !== (p.rows || []).length){
+      var sum = 0, hasNum = false;
+      kept.forEach(function(r){ if(r && typeof r.remain === 'number'){ sum += r.remain; hasNum = true; } });
+      tot = hasNum ? Math.round(sum * 100) / 100 : null;
+    }
+    kept.forEach(function(r){ rows.push({ pf:k, r:r }); });
   });
   top.innerHTML = topHtml;
   // \u65F6\u95F4\u6233\u5148\u5199\uFF0C\u4E0D\u80FD\u8DDF\u7740\u4E0B\u9762\u7684\u63D0\u524D return \u4E00\u8D77\u88AB\u8DF3\u8FC7
@@ -5492,7 +5689,302 @@ $('#wbTokSave').onclick = function(){
 
 $('#loginbtn').onclick = function(){ login($('#pwd').value); };
 $('#pwd').onkeydown = function(e){ if(e.key === 'Enter') login($('#pwd').value); };
-$('#logout').onclick = function(){ if(confirm('\u9000\u51FA\u767B\u5F55\uFF1F')) logout(''); };
+$('#exportBtn').onclick = function(){ exOpen(); };
+
+/* ---------------- 导出账号 ---------------- */
+var exRows = [];        // [{pf, id, label, sub}]
+var exLoaded = false;   // 是否已从服务端拉到账号清单
+
+function exOpen(){
+  exBind();
+  $('#exModal').hidden = false;
+  exMsg('');
+  if(!exLoaded) exReload(); else exRender();
+}
+
+function exClose(){
+  $('#exModal').hidden = true;
+}
+
+function exMsg(t, isErr){
+  var el = $('#exMsg');
+  if(!el) return;
+  el.textContent = t || '';
+  el.style.color = isErr ? 'var(--bad)' : 'var(--dim)';
+}
+
+function exReload(){
+  $('#exList').innerHTML = '<div class="ex-empty">加载中…</div>';
+  // 只拉列表（/api/list 很轻），真正导出时才去解密，避免一开弹窗就把全部令牌拉出来
+  Promise.all([
+    api('/trae/api/list').catch(function(){ return null; }),
+    api('/wb/api/list').catch(function(){ return null; })
+  ]).then(function(res){
+    var rows = [];
+    var t = res[0], w = res[1];
+    if(t && t.accounts) t.accounts.forEach(function(a){
+      rows.push({ pf:'trae', id:String(a.id), label:a.label || a.id, sub: a.signedToday ? '今日已签' : '' });
+    });
+    if(w && w.accounts) w.accounts.forEach(function(a){
+      var sub = '';
+      if(a.banState === 'banned') sub = '已封禁';
+      else if(a.banState === 'rate') sub = '限流';
+      else if(a.banState === 'exhausted') sub = '额度耗尽';
+      else if(a.signedToday) sub = '今日已签';
+      rows.push({ pf:'wb', id:String(a.id), label:a.label || a.id, sub: sub });
+    });
+    exRows = rows;
+    exLoaded = true;
+    exRender();
+  }).catch(function(e){
+    $('#exList').innerHTML = '<div class="ex-empty">加载失败：' + esc(String(e.message || e)) + '</div>';
+  });
+}
+
+function exRender(){
+  var box = $('#exList');
+  if(!exRows.length){
+    box.innerHTML = '<div class="ex-empty">还没有任何账号</div>';
+    exCnt();
+    return;
+  }
+  var html = '';
+  exRows.forEach(function(r, i){
+    html += '<label class="ex-row">'
+      + '<input type="checkbox" data-ex="' + i + '" checked>'
+      + '<span class="ex-pf">' + esc(r.pf) + '</span>'
+      + '<span class="ex-lab">' + esc(r.label) + '</span>'
+      + (r.sub ? '<span class="ex-sub">' + esc(r.sub) + '</span>' : '')
+      + '</label>';
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('input[data-ex]').forEach(function(el){
+    el.onchange = exCnt;
+  });
+  exCnt();
+}
+
+function exCnt(){
+  var n = exPick().length;
+  $('#exCnt').textContent = '已选 ' + n + ' 个';
+  return n;
+}
+
+function exPick(){
+  var out = [];
+  document.querySelectorAll('#exList input[data-ex]').forEach(function(el){
+    if(el.checked){
+      var r = exRows[Number(el.dataset.ex)];
+      if(r) out.push(r);
+    }
+  });
+  return out;
+}
+
+function exSetAll(on){
+  document.querySelectorAll('#exList input[data-ex]').forEach(function(el){ el.checked = on; });
+  exCnt();
+}
+
+// 弹窗 DOM 在 <script> 之后，脚本执行到这里时元素还不存在，
+// 直接赋值 onclick 会抛 TypeError 把后续绑定全打断，所以改成惰性安全绑定。
+function exBind(){
+  var b;
+  b = $('#exClose'); if(b) b.onclick = exClose;
+  b = $('#exCancel'); if(b) b.onclick = exClose;
+  b = $('#exAll'); if(b) b.onclick = function(){ exSetAll(true); };
+  b = $('#exNone'); if(b) b.onclick = function(){ exSetAll(false); };
+  b = $('#exInv'); if(b) b.onclick = function(){
+    document.querySelectorAll('#exList input[data-ex]').forEach(function(el){ el.checked = !el.checked; });
+    exCnt();
+  };
+  b = $('#exGo'); if(b) b.onclick = function(){ exRun(this); };
+}
+
+function exRun(btn){
+  var picked = exPick();
+  if(!picked.length){ exMsg('请至少勾选一个账号', true); return; }
+  var mode = (document.querySelector('input[name="exMode"]:checked') || {}).value || 'single';
+  var old = btn.textContent;
+  btn.disabled = true; btn.textContent = '导出中…';
+  exMsg('正在解密账号信息…');
+
+  // 按平台分组：导出接口每平台一次调用，避免撞上 subrequest 上限
+  var byPf = { trae:[], wb:[] };
+  picked.forEach(function(r){ if(byPf[r.pf]) byPf[r.pf].push(r); });
+  var tasks = Object.keys(byPf).filter(function(k){ return byPf[k].length; }).map(function(k){
+    return api('/' + k + '/api/export', { method:'POST' })
+      .then(function(d){ return { pf:k, accounts:(d && d.accounts) || [], meta:(d && d.meta) || [] }; })
+      .catch(function(e){ return { pf:k, accounts:[], meta:[], error:String(e.message || e) }; });
+  });
+
+  Promise.all(tasks).then(function(groups){
+    var errs = [];
+    var byId = {};
+    groups.forEach(function(g){
+      if(g.error) errs.push(g.pf + '：' + g.error);
+      // WorkBuddy 侧是插件 transfer 记录，本身不带 id，靠后端 meta[] 按下标对回去
+      g.accounts.forEach(function(a, i){
+        var mid = (g.meta[i] && g.meta[i].id) || a.id;
+        if(mid) byId[g.pf + '|' + String(mid)] = a;
+      });
+    });
+
+    // 按勾选顺序取回，保持用户看到的顺序
+    var sel = [];
+    picked.forEach(function(r){
+      var a = byId[r.pf + '|' + r.id];
+      if(a) sel.push({ pf:r.pf, acc:a });
+    });
+    if(!sel.length){
+      exMsg(errs.length ? ('导出失败：' + errs.join('；')) : '没有取到任何账号', true);
+      return;
+    }
+
+    var stamp = new Date(Date.now() + 8*36e5).toISOString().replace(/[-:]/g,'').slice(0,13);
+    var wbSel = sel.filter(function(x){ return x.pf === 'wb'; });
+    var traeSel = sel.filter(function(x){ return x.pf === 'trae'; });
+    // WorkBuddy 侧：后端已经按 dsh-connect-workbuddy 插件的 transfer 契约
+    // 输出裸记录数组（access_token / refresh_token / uid / nickname / domain /
+    // expiresAt(ms) / refreshExpiresAt / auth_raw），文件本身就是插件能直接吃的格式。
+    var wbRecords = wbSel.map(function(x){ return x.acc; });
+    var traeRecords = traeSel.map(function(x){ return x.acc; });
+
+    function wbFileText(records){
+      // 插件 parseTransferFile 接受裸数组；单条也用数组，保证一份格式
+      return JSON.stringify(records, null, 2);
+    }
+    function traeFileText(records){
+      return JSON.stringify({ platform:'trae', count:records.length,
+        exportedAtText:new Date(Date.now()+8*36e5).toISOString().replace('T',' ').slice(0,19),
+        accounts:records }, null, 2);
+    }
+
+    if(mode === 'single'){
+      var files = [];
+      if(wbRecords.length === 1){
+        // 只选一个 WorkBuddy 账号：直接下插件格式的数组文件
+        exDownload('workbuddy-account-' + safeName(wbRecords[0].nickname || wbRecords[0].uid || 'account') + '-' + stamp + '.json',
+          wbFileText(wbRecords));
+        exMsg('已导出 1 个账号（WorkBuddy 插件格式）' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+      } else {
+        wbRecords.forEach(function(r){
+          files.push({ name: 'workbuddy-account-' + safeName(r.nickname || r.uid || 'account') + '-' + stamp + '.json',
+                       text: wbFileText([r]) });
+        });
+      }
+      traeRecords.forEach(function(r){
+        files.push({ name: 'trae-account-' + safeName(r.label || r.id) + '-' + stamp + '.json',
+                     text: traeFileText([r]) });
+      });
+      if(files.length){
+        if(files.length === 1){
+          exDownload(files[0].name, files[0].text);
+          exMsg('已导出 1 个文件' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+        } else {
+          // 多个文件浏览器只放行一个，打成 zip，解压后仍是每个账号一个 json
+          exDownloadBlob('accounts-single-' + stamp + '.zip', exZip(files));
+          exMsg('已打包 ' + files.length + ' 个账号（解压后每个账号一个 json）' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+        }
+      }
+    } else {
+      // 多账号一个文件：WorkBuddy 侧就是插件格式的裸数组，可直接在插件里导入。
+      if(wbRecords.length && !traeRecords.length){
+        exDownload('workbuddy-accounts-' + stamp + '.json', wbFileText(wbRecords));
+        exMsg('已导出 ' + wbRecords.length + ' 个账号（WorkBuddy 插件格式，可直接导入）' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+      } else if(traeRecords.length && !wbRecords.length){
+        exDownload('trae-accounts-' + stamp + '.json', traeFileText(traeRecords));
+        exMsg('已导出 ' + traeRecords.length + ' 个账号' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+      } else if(wbRecords.length && traeRecords.length){
+        // 两个平台格式不同，合并会互相污染，改成一个 zip 里两份文件
+        exDownloadBlob('accounts-' + stamp + '.zip', exZip([
+          { name:'workbuddy-accounts-' + stamp + '.json', text: wbFileText(wbRecords) },
+          { name:'trae-accounts-' + stamp + '.json', text: traeFileText(traeRecords) }
+        ]));
+        exMsg('已导出 WorkBuddy ' + wbRecords.length + ' 个 + Trae ' + traeRecords.length + ' 个（zip 内按平台分文件）' + (errs.length ? '；部分失败：' + errs.join('；') : ''));
+      }
+    }
+  }).catch(function(e){
+    exMsg('导出失败：' + String(e.message || e), true);
+  }).then(function(){
+    btn.disabled = false; btn.textContent = old;
+  });
+}
+
+function safeName(s){
+  return String(s).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'account';
+}
+
+function exDownload(name, text){
+  exDownloadBlob(name, new Blob([text], { type:'application/json;charset=utf-8' }));
+}
+
+function exDownloadBlob(name, blob){
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+/* 极简 ZIP（store 模式，不压缩）：只用浏览器自带的 TextEncoder，不引外部库 */
+function exZip(files){
+  var enc = new TextEncoder();
+  var crcTable = (function(){
+    var t = new Uint32Array(256);
+    for(var i = 0; i < 256; i++){
+      var c = i;
+      for(var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes){
+    var c = 0xFFFFFFFF;
+    for(var i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function u16(n){ return [n & 255, (n >>> 8) & 255]; }
+  function u32(n){ return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]; }
+
+  var d = new Date();
+  var dosTime = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF;
+  var dosDate = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+
+  var chunks = [];
+  var central = [];
+  var offset = 0;
+
+  files.forEach(function(f){
+    var nameBytes = enc.encode(f.name);
+    var dataBytes = enc.encode(f.text);
+    var crc = crc32(dataBytes);
+
+    var local = [];
+    local = local.concat(u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate));
+    local = local.concat(u32(crc), u32(dataBytes.length), u32(dataBytes.length), u16(nameBytes.length), u16(0));
+    var localHead = new Uint8Array(local);
+    chunks.push(localHead, nameBytes, dataBytes);
+
+    var cen = [];
+    cen = cen.concat(u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate));
+    cen = cen.concat(u32(crc), u32(dataBytes.length), u32(dataBytes.length), u16(nameBytes.length), u16(0), u16(0));
+    cen = cen.concat(u16(0), u16(0), u32(0), u32(offset));
+    central.push(new Uint8Array(cen), nameBytes);
+
+    offset += localHead.length + nameBytes.length + dataBytes.length;
+  });
+
+  var cenSize = 0;
+  central.forEach(function(c){ cenSize += c.length; });
+
+  var end = [];
+  end = end.concat(u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(cenSize), u32(offset), u16(0));
+
+  return new Blob(chunks.concat(central, [new Uint8Array(end)]), { type:'application/zip' });
+}
+
+$('#logout').onclick = function(){ if(confirm('退出登录？')) logout(''); };
 /* ---------------- \u901A\u77E5\u8BBE\u7F6E ---------------- */
 function nvOpen(){
   $('#nvModal').hidden = false;
@@ -5575,6 +6067,35 @@ setInterval(function(){
 var saved = localStorage.getItem(PWD_KEY);
 if(saved) login(saved);
 <\/script>
+
+  <!-- \u5BFC\u51FA\u8D26\u53F7 -->
+  <div class="nv-mask" id="exModal" hidden>
+    <div class="nv-card">
+      <div class="nv-head">
+        <h3>\u5BFC\u51FA\u8D26\u53F7</h3>
+        <button type="button" class="nv-x" id="exClose">\u00D7</button>
+      </div>
+      <div class="nv-body">
+        <div class="ex-tools">
+          <button type="button" id="exAll">\u5168\u9009</button>
+          <button type="button" id="exNone">\u5168\u4E0D\u9009</button>
+          <button type="button" id="exInv">\u53CD\u9009</button>
+          <span class="ex-cnt" id="exCnt">\u5DF2\u9009 0 \u4E2A</span>
+        </div>
+        <div class="ex-list" id="exList"><div class="ex-empty">\u52A0\u8F7D\u4E2D\u2026</div></div>
+        <div class="ex-mode">
+          <label><input type="radio" name="exMode" value="single" checked> \u5355\u8D26\u53F7\u4E00\u4E2A\u6587\u4EF6\uFF08\u6BCF\u4E2A\u8D26\u53F7\u5355\u72EC\u4E0B\u8F7D\uFF09</label>
+          <label><input type="radio" name="exMode" value="multi"> \u591A\u8D26\u53F7\u4E00\u4E2A\u6587\u4EF6\uFF08\u5408\u5E76\u6210\u4E00\u4E2A\uFF09</label>
+        </div>
+        <p class="nv-tip" id="exTip">\u5BFC\u51FA\u7684\u6587\u4EF6\u53EF\u76F4\u63A5\u7C98\u56DE\u300C\u4EE4\u724C\u767B\u5F55\u300D\u8F93\u5165\u6846\u91CD\u65B0\u5BFC\u5165\u3002Trae \u8D26\u53F7\u5E26\u8BBE\u5907\u5BC6\u94A5\uFF0C\u8BF7\u59A5\u5584\u4FDD\u7BA1\u3002</p>
+      </div>
+      <div class="nv-foot">
+        <span class="nv-msg" id="exMsg"></span>
+        <button type="button" id="exCancel">\u53D6\u6D88</button>
+        <button type="button" class="pri" id="exGo">\u5BFC\u51FA</button>
+      </div>
+    </div>
+  </div>
 
   <!-- \u901A\u77E5\u8BBE\u7F6E -->
   <div class="nv-mask" id="nvModal" hidden>
@@ -5775,6 +6296,33 @@ var worker_default = {
           accounts: out.length,
           banned: out.filter((r) => r.banState === "banned").length,
           results: out
+        });
+      }
+      if (path === "/api/export" && method === "POST") {
+        const auth = requireAdmin(request, env);
+        if (!auth.ok) return auth.res;
+        // 每个平台一次独立调用：导出要解密全部账号记录，放在同一 invocation 里
+        // 会和签到一样撞上 50 次 subrequest 上限。
+        const onlyId = url.searchParams.get("id") || "";
+        const q = onlyId ? "?id=" + encodeURIComponent(onlyId) : "";
+        const pick = async (prefix) => {
+          try {
+            const d = await selfCall(env, url.origin, prefix + "/api/export" + q, {});
+            return d && Array.isArray(d.accounts) ? d : { platform: prefix.replace("/", ""), count: 0, accounts: [], error: d && d.error ? String(d.error) : "" };
+          } catch (e) {
+            return { platform: prefix.replace("/", ""), count: 0, accounts: [], error: String(e && e.message || e) };
+          }
+        };
+        const [trae, wb] = await Promise.all([pick("/trae"), pick("/wb")]);
+        const total = (trae.accounts || []).length + (wb.accounts || []).length;
+        return json({
+          ok: true,
+          version: BUILD,
+          exportedAt: Date.now(),
+          exportedAtText: new Date(Date.now() + 8 * 36e5).toISOString().replace("T", " ").slice(0, 19),
+          total,
+          trae,
+          wb
         });
       }
       if (path === "/api/balance" && method === "GET") {
