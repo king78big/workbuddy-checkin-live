@@ -16,6 +16,8 @@
 
  **+** 增加了积分曲线更直观的展示了积分用量
 
+ **+** 全新苹果风 UI（v3.1.0）：SF 系字体栈、大圆角卡片、毛玻璃顶栏、明暗双主题自动跟随系统、状态印章与到期预警重设计
+
  **-** 删除了Qoder相关代码和显示因为Qoder已停止免费送积分
 
 token登录主要是为了方便接码获取到的账号[e接码](ejiema.com) [token获取器](https://github.com/king78big/workbuddy-token-get)
@@ -39,17 +41,17 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 > **一键部署（推荐）：**
 
-**固定版本（推荐，本次发布 = v3.0.10）：**
+**固定版本（推荐，本次发布 = v3.1.0）：**
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live/tree/release-v3.0.10)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live/tree/release-v3.1.0)
 
-上面这个按钮拉的是 `release-v3.0.10` 分支，内容锁死在本版本，上游后续改动不会影响你部署出来的东西。
+上面这个按钮拉的是 `release-v3.1.0` 分支，内容锁死在本版本，上游后续改动不会影响你部署出来的东西。
 
 想始终跟最新代码（含之后的修复）就用这个：
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-> 两个按钮现在部署出来的东西完全一样（`release-v3.0.10` 与 `main` 指向同一个提交），区别只在于固定版本按钮把代码钉住，不会随仓库后续变化。
+> 两个按钮现在部署出来的东西完全一样（`release-v3.1.0` 与 `main` 指向同一个提交），区别只在于固定版本按钮把代码钉住，不会随仓库后续变化。
 
 点上面的按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）和 `GH_PAT`（双通道，可选）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
 
@@ -388,6 +390,14 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 
 ## 变更日志
 
+### v3.1.0
+
+- **全新苹果风 UI。** 整套界面按 Apple 官网视觉语言重写：SF 系统字体栈（-apple-system / PingFang SC）、`#f5f5f7` 浅灰底 + `#0071e3` 主蓝、大圆角卡片（18px）、柔和双层阴影、毛玻璃顶栏（backdrop-filter）；明暗双主题一键切换并自动跟随系统偏好，深色模式用纯黑 + `#0a84ff` 的 iOS 配色。
+- **重做信息层级。** 顶部 hero 大标题「一切，自动。」+ 实时徽章（今日已签 x/y、今日获得 +N）；各账号剩余积分合并为两张大数字卡；即将到期积分包聚合成独立预警条（红色紧急 / 黄色预警）；账号表格行内改为胶囊状态签（已签 / 待签 / 签到失败 / 限流 / 封禁），封禁与限流行的敏感字段自动模糊并盖斜置印章。
+- **交互细节。** 按钮按下有 0.96 缩放回弹，分段控件（Trae / WorkBuddy）改为 iOS 风滑块，通知与弹窗带背景模糊遮罩，移动端断点全部重排。
+- **同步更新在线演示页**（GitHub Pages）为新 UI，演示层逻辑不变：数据仍只存浏览器 localStorage，随便输个密码即可体验。
+- 版本号 / `BUILD` 常量均为 `3.1.0`。
+
 ### v3.0.10
 
 - **修复：余额主行的「剩余 N 天」终于等于真实可用时间。** v3.0.9 的变更日志写的是「主行给全部积分彻底归零的时间」，但代码里 `liveExpText()` 仍然拿最早一批的 `expireAt` 去算，`lastExpireAt` 算出来又被丢掉。结果一个 1159.39 分的账号（其中 9.39 分 17.5 天后到期、1150 分 30 天后才到期）主行显示「17 天」，和实际能用到 30 天对不上。现在主行一律取 `lastExpireAt`（一年内最晚一批还有余额的包），算出来就是 30 天；没时间戳的老快照走 `lastDays` 兜底，也不会再退回最早一批。
@@ -418,6 +428,6 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
-- 当前版本：v3.0.10（`package.json` 的 `version` 与页面 `BUILD` 常量）
-- 本版发布：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.0.10
+- 当前版本：v3.1.0（`package.json` 的 `version` 与页面 `BUILD` 常量）
+- 本版发布：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.1.0
 - 历史版本：v2.0.0（https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0）

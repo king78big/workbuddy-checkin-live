@@ -2,443 +2,532 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f7">
 <title>签到控制台 · Trae + WorkBuddy（演示）</title>
+<script>try{var _th=localStorage.getItem('signin-theme');document.documentElement.setAttribute('data-dark',_th?(_th==='dark'?'1':'0'):((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'1':'0'));}catch(e){}</script>
 <style>
-  :root{
-    --bg:#eef1f5;--glow-a:rgba(16,160,110,.11);--glow-b:rgba(56,110,220,.09);--grid:rgba(15,23,42,.035);
-    --surface:#fff;--surface-2:#f6f8fa;--line:rgba(15,23,42,.09);--line-2:rgba(15,23,42,.16);
-    --txt:#0c141d;--dim:#5e6a78;--pri:#0d8a61;--pri-ink:#fff;--ring:rgba(13,138,97,.16);
-    --ok:#0d8a61;--ok-bg:rgba(13,138,97,.10);--warn:#9a6407;--warn-bg:rgba(190,124,15,.13);
-    --bad:#bf3529;--bad-bg:rgba(191,53,41,.10);--idle:#5e6a78;--idle-bg:rgba(15,23,42,.055);
-    --bar:rgba(238,241,245,.78);--sh-1:0 1px 2px rgba(15,23,42,.04),0 10px 26px -16px rgba(15,23,42,.22);
-    --sh-2:0 18px 44px -22px rgba(15,23,42,.35);--r:16px;
-    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
-  }
-  @media (prefers-color-scheme:dark){
-    :root{
-      --bg:#070a0e;--glow-a:rgba(45,208,126,.16);--glow-b:rgba(70,110,255,.13);--grid:rgba(255,255,255,.035);
-      --surface:#101822;--surface-2:#0c131b;--line:rgba(255,255,255,.075);--line-2:rgba(255,255,255,.14);
-      --txt:#e8eef5;--dim:#8b98a7;--pri:#2fd07e;--pri-ink:#04150d;--ring:rgba(47,208,126,.20);
-      --ok:#3ddc97;--ok-bg:rgba(61,220,151,.13);--warn:#e6ae4a;--warn-bg:rgba(230,174,74,.13);
-      --bad:#ff7d6e;--bad-bg:rgba(255,125,110,.13);--idle:#8b98a7;--idle-bg:rgba(255,255,255,.06);
-      --bar:rgba(7,10,14,.72);--sh-1:0 1px 0 rgba(255,255,255,.03),0 14px 34px -22px rgba(0,0,0,.95);
-      --sh-2:0 26px 60px -30px rgba(0,0,0,1);
-    }
-  }
-  *{box-sizing:border-box}
-  [hidden]{display:none!important}
-  body{margin:0;background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased;
-       font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
-  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
-    background:radial-gradient(58% 46% at 8% -6%,var(--glow-a),transparent 62%),
-               radial-gradient(46% 42% at 96% 2%,var(--glow-b),transparent 62%)}
-  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background-image:
-      linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-    background-size:46px 46px;
-    -webkit-mask-image:radial-gradient(72% 58% at 50% 0%,#000,transparent 78%);
-            mask-image:radial-gradient(72% 58% at 50% 0%,#000,transparent 78%)}
-  .wrap{position:relative;z-index:1;max-width:1920px;margin:0 auto;
-        padding:clamp(16px,2.6vw,36px) clamp(16px,3vw,44px) 68px}
+/* ================= Apple Design Tokens ================= */
+:root{
+  --bg:#f5f5f7; --card:#ffffff; --card2:#fbfbfd;
+  --tx:#1d1d1f; --tx2:#6e6e73; --tx3:#a1a1a6;
+  --blue:#0071e3; --blue-press:#0060c9;
+  --green:#34c759; --green-ink:#1a8a3c; --green-bg:#e8f9ee;
+  --orange:#ff9500; --orange-ink:#b36b00; --orange-bg:#fff4e5;
+  --red:#ff3b30; --red-bg:#ffeaea;
+  --purple:#af52de;
+  --line:rgba(0,0,0,.08);
+  --r-card:18px; --r-row:14px;
+  --shadow:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.06);
+  --shadow-pop:0 10px 40px rgba(0,0,0,.18);
+  --seg-bg:rgba(120,120,128,.12);
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  /* 兼容旧命名（JS 内联样式 / 历史规则） */
+  --txt:var(--tx); --dim:var(--tx2); --bad:var(--red); --warn:var(--orange-ink);
+  --ok:var(--green-ink); --pri:var(--blue); --pri-ink:#fff; --acc:var(--blue);
+  --ring:rgba(0,113,227,.22);
+  --ok-bg:var(--green-bg); --warn-bg:var(--orange-bg); --bad-bg:var(--red-bg);
+  --idle-bg:var(--seg-bg); --surface:var(--card); --surface-2:var(--card2);
+  --line-2:rgba(0,0,0,.16); --sh-1:var(--shadow); --sh-2:var(--shadow-pop);
+}
+html[data-dark="1"]{
+  --bg:#000; --card:#1c1c1e; --card2:#2c2c2e;
+  --tx:#f5f5f7; --tx2:#98989d; --tx3:#636366;
+  --blue:#0a84ff; --blue-press:#3395ff;
+  --green:#30d158; --green-ink:#30d158; --green-bg:rgba(48,209,88,.15);
+  --orange:#ff9f0a; --orange-ink:#ff9f0a; --orange-bg:rgba(255,159,10,.15);
+  --red:#ff453a; --red-bg:rgba(255,69,58,.15);
+  --line:rgba(255,255,255,.1);
+  --shadow:0 1px 3px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  --shadow-pop:0 10px 40px rgba(0,0,0,.6);
+  --seg-bg:rgba(120,120,128,.24);
+  --line-2:rgba(255,255,255,.18);
+  --ring:rgba(10,132,255,.3);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+  background:var(--bg); color:var(--tx); -webkit-font-smoothing:antialiased;
+  letter-spacing:.01em; transition:background .3s,color .3s; padding-bottom:64px;
+}
+h1,h2,h3{font-family:-apple-system,"SF Pro Display","PingFang SC",sans-serif;letter-spacing:-.015em}
 
-  .brand{display:flex;align-items:center;gap:13px}
-  .mark{width:44px;height:44px;flex:0 0 auto;border-radius:14px;display:grid;place-items:center;
-        background:linear-gradient(155deg,var(--pri),#0a6a4a);
-        box-shadow:var(--sh-2),inset 0 1px 0 rgba(255,255,255,.3)}
-  .mark svg{width:21px;height:21px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-  .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
-  .eyebrow .ver{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:4px;
-    background:var(--idle-bg);color:var(--dim);letter-spacing:0;font-size:9.5px;text-transform:none}
-  h1{font-size:clamp(19px,2.6vw,23px);margin:1px 0 0;font-weight:700;letter-spacing:-.02em;line-height:1.25}
+/* ================= 顶栏（毛玻璃） ================= */
+.topbar{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 72%,transparent);
+  backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+  border-bottom:1px solid var(--line);transition:top .25s}
+.topbar-in{max-width:1080px;margin:0 auto;padding:11px 22px;display:flex;align-items:center;gap:12px}
+.brand-mini{font-weight:700;font-size:15px;letter-spacing:-.01em;white-space:nowrap}
+.brand-mini .apple-logo{margin-right:6px}
+.topbar-sp{flex:1}
+.theme-btn{width:34px;height:34px;border-radius:50%;background:var(--seg-bg);display:grid;place-items:center;
+  font-size:15px;color:var(--tx2);border:0;cursor:pointer;transition:.18s}
+.theme-btn:hover{background:color-mix(in srgb,var(--seg-bg) 70%,var(--tx) 10%);color:var(--tx)}
 
-  #loginView{min-height:min(74dvh,640px);display:grid;place-content:center;gap:26px}
-  .login-card{width:min(470px,92vw);padding:26px;background:var(--surface);border:1px solid var(--line);
-              border-radius:var(--r);box-shadow:var(--sh-1)}
-  .lbl{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;
-       text-transform:uppercase;color:var(--dim);margin-bottom:9px}
-  .field{display:flex;gap:10px}
-  .field input{flex:1;min-width:0}
-  .tokarea{width:100%;box-sizing:border-box;min-height:112px;max-height:280px;resize:vertical;
-    padding:11px 12px;margin-top:10px;border-radius:10px;border:1px solid var(--line);
-    background:var(--idle-bg);color:var(--txt);font-family:var(--mono);font-size:11.5px;line-height:1.55;
-    outline:none;transition:border-color .15s,box-shadow .15s}
-  .tokarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
-  #wbTokStatus{white-space:pre-line;line-height:1.6}
+body.has-upd{padding-top:54px}
+body.has-upd .topbar{top:54px}
 
-  input{font:inherit;padding:12px 14px;border:1px solid var(--line-2);border-radius:12px;
-        background:var(--surface);color:var(--txt);outline:none;transition:border-color .18s,box-shadow .18s;width:100%}
-  input::placeholder{color:var(--dim)}
-  input:focus{border-color:var(--pri);box-shadow:0 0 0 4px var(--ring)}
-  button{font:inherit;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-         padding:11px 18px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);color:var(--txt);
-         cursor:pointer;transition:transform .12s ease,box-shadow .18s ease,border-color .18s ease,filter .18s ease}
-  button:hover{border-color:var(--txt);transform:translateY(-1px);box-shadow:var(--sh-1)}
-  button:active{transform:none}
-  button:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
-  button.pri{background:var(--pri);border-color:transparent;color:var(--pri-ink);
-             box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 12px 26px -14px var(--pri)}
-  button.pri:hover{border-color:transparent;filter:brightness(1.06)}
-  button:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
-  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+/* ================= 通用按钮 ================= */
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;-webkit-tap-highlight-color:transparent;
+  font-weight:500;transition:background .18s,color .18s,box-shadow .18s,transform .12s,opacity .18s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 18px;border-radius:980px;
+  font-size:14px;font-weight:500;white-space:nowrap}
+.btn-pri,button.pri{background:var(--blue);color:#fff}
+.btn-pri:hover,button.pri:hover{background:var(--blue-press)}
+.btn-sec{background:var(--seg-bg);color:var(--tx)}
+.btn-sec:hover{background:color-mix(in srgb,var(--seg-bg) 70%,var(--tx) 12%)}
+.btn-ghost{color:var(--blue)}
+.btn-ghost:hover{text-decoration:underline}
+.btn:active,button.pri:active,.btn-sec:active{transform:scale(.97)}
+.btn:disabled,button:disabled{opacity:.4;cursor:default;transform:none}
+.btn-sm{padding:5px 12px;font-size:12.5px}
+button:focus-visible,.btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 
-  .topbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:space-between;
-          gap:14px;flex-wrap:wrap;padding:12px 0 14px;margin-bottom:14px;background:var(--bar);
-          backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-  .chip{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
-        background:var(--surface);font-size:12.5px;color:var(--dim);white-space:nowrap;box-shadow:var(--sh-1)}
-  .chip b{color:var(--txt);font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px}
-  .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+/* GitHub 仓库入口 */
+.gh{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border-radius:980px;
+  background:var(--seg-bg);color:var(--tx);font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;transition:.18s}
+.gh svg{width:15px;height:15px;flex:0 0 auto;fill:currentColor}
+.gh:hover{background:color-mix(in srgb,var(--seg-bg) 70%,var(--tx) 12%)}
+.gh:active{transform:scale(.97)}
 
-  /* GitHub 仓库入口 */
-  .gh{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 15px;border-radius:12px;
-      border:1px solid var(--line-2);background:var(--surface);color:var(--txt);font-size:13px;font-weight:600;
-      text-decoration:none;white-space:nowrap;
-      transition:transform .12s ease,box-shadow .18s ease,border-color .18s ease,color .18s ease}
-  .gh svg{width:16px;height:16px;flex:0 0 auto;fill:currentColor}
-  .gh:hover{border-color:var(--txt);transform:translateY(-1px);box-shadow:var(--sh-1)}
-  .gh:active{transform:none}
-  .gh:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+/* ================= 布局 ================= */
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.code,code{font-family:var(--mono);font-size:11.5px;background:var(--seg-bg);color:var(--tx);padding:2px 6px;border-radius:6px}
 
-  .tabs{display:flex;gap:4px;margin-bottom:18px;padding:4px;border:1px solid var(--line);border-radius:14px;
-        background:var(--surface-2);width:fit-content;max-width:100%;overflow:auto}
-  .tab{display:inline-flex;align-items:center;gap:9px;padding:10px 20px;border:0;border-radius:10px;background:transparent;
-       color:var(--dim);font-size:14px;font-weight:600;white-space:nowrap;box-shadow:none}
-  .tab:hover{color:var(--txt);background:var(--ok-bg);transform:none;box-shadow:none}
-  .tab.on{background:var(--pri);color:var(--pri-ink);font-weight:700;box-shadow:0 6px 16px var(--ring)}
-  .tab.on:hover{background:var(--pri);color:var(--pri-ink)}
-  .tab b{font-family:var(--mono);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;
-         background:var(--idle-bg);color:var(--dim);font-variant-numeric:tabular-nums;transition:background .18s,color .18s}
-  .tab.on b{background:rgba(0,0,0,.16);color:var(--pri-ink)}
+/* ================= Hero ================= */
+.hero{padding:44px 0 6px;text-align:center}
+.eyebrow{font-size:13px;font-weight:600;color:var(--blue);letter-spacing:.14em;text-transform:uppercase}
+.hero h1{font-size:clamp(30px,5vw,44px);font-weight:700;margin:10px 0 8px;line-height:1.12}
+.hero .sub{color:var(--tx2);font-size:17px}
+.ver-chip{display:inline-block;font-size:11.5px;font-weight:600;color:var(--tx2);font-family:var(--mono);
+  background:var(--seg-bg);border-radius:999px;padding:3px 10px;vertical-align:middle;margin-left:10px;letter-spacing:0}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:24px 0 6px}
+.chip{display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);
+  border-radius:999px;padding:8px 16px;font-size:14px;box-shadow:var(--shadow);white-space:nowrap}
+.chip b{font-weight:700;font-variant-numeric:tabular-nums}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);flex:0 0 auto}
+.chip.gain b{color:var(--green-ink)}
+.chip.ban{color:var(--red)}
+.chip.ban .dot{background:var(--red);box-shadow:0 0 6px var(--red)}
+.chip.ban b{color:var(--red)}
+.hero-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:20px 0 4px}
+.hero .hint{max-width:640px;margin:6px auto 0}
 
-  .grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) clamp(400px,32vw,560px);align-items:start}
-  .col{display:grid;gap:18px;min-width:0}
-  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--sh-1)}
-  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
-  .card-head h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
-                text-transform:uppercase;color:var(--dim);font-weight:600}
-  .card-head .meta{font-family:var(--mono);font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
-  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-  .actions .err{flex:1 1 100%;margin-top:2px}
+/* ================= 更新横幅 ================= */
+.upd{position:fixed;top:0;left:0;right:0;z-index:60;display:flex;align-items:center;gap:12px;
+  padding:11px 18px;background:linear-gradient(90deg,var(--orange-bg),color-mix(in srgb,var(--orange-bg) 40%,var(--bg)));
+  border-bottom:1px solid color-mix(in srgb,var(--orange) 35%,transparent);color:var(--tx);font-size:13.5px;line-height:1.4;
+  box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.upd .upd-ic{width:24px;height:24px;border-radius:50%;background:var(--orange);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;flex:none}
+.upd .upd-tx{min-width:0}
+.upd .upd-tx b{font-weight:700}
+.upd .upd-meta{margin-left:8px;opacity:.75;font-family:var(--mono);font-size:12px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:52vw;vertical-align:bottom}
+.upd .upd-sp{flex:1}
+.upd .upd-pull{background:var(--blue);color:#fff;border:0;padding:7px 16px;border-radius:980px;font-weight:600;
+  font-size:13px;cursor:pointer;white-space:nowrap}
+.upd .upd-pull:disabled{opacity:.55;cursor:default}
+.upd .upd-a{color:var(--blue);text-decoration:none;font-weight:600;white-space:nowrap}
+.upd .upd-a:hover{text-decoration:underline}
+.upd .upd-x{background:transparent;border:0;color:var(--tx2);font-size:20px;line-height:1;cursor:pointer;padding:0 4px}
+.upd .upd-x:hover{color:var(--tx)}
+@media (max-width:720px){
+  .upd{flex-wrap:wrap;gap:8px;padding:9px 12px}
+  .upd .upd-meta{max-width:100%;display:block;margin:2px 0 0}
+  .upd .upd-sp{display:none}
+  body.has-upd{padding-top:100px}
+  body.has-upd .topbar{top:100px}
+}
 
-  .list table{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
-  .list td.time{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
-  .list th{text-align:left;padding:0 10px 9px;border-bottom:1px solid var(--line);color:var(--dim);
-           font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;
-           font-weight:600;white-space:nowrap}
-  .list td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
-  .list tbody tr{transition:background .16s ease}
-  .list tbody tr:hover{background:var(--surface-2)}
-  .list tbody tr:last-child td{border-bottom:0}
-  .list td:first-child{font-weight:600}
-  /* 备注：名字 + 一支常驻的铅笔，点哪个都能就地改名 */
-  .list .lab-wrap{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
-  /* 备注格里的版本小标不许换行，名字太长就省略，避免同一列有的折行有的不折 */
-  .list td.labcell{white-space:nowrap}
-  .list .lab{cursor:pointer;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-             border-bottom:1px dashed transparent;transition:border-color .15s}
-  .list .lab:hover{border-bottom-color:var(--dim)}
-  .list .pen{width:26px;height:26px;padding:0;flex:0 0 auto;display:inline-grid;place-items:center;
-             border:1px solid var(--line-2);border-radius:9px;background:var(--surface-2);
-             color:var(--dim);cursor:pointer;box-shadow:none;
-             transition:color .15s,border-color .15s,background .15s}
-  .list .pen svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;
-                 stroke-linecap:round;stroke-linejoin:round}
-  .list .pen:hover,.list .pen:focus-visible{color:var(--pri);border-color:var(--pri);background:var(--surface)}
-  .list .lab-edit{font:inherit;font-weight:600;font-size:13.5px;padding:5px 9px;width:auto;min-width:130px;
-                  max-width:210px;border:1px solid var(--pri);border-radius:9px;background:var(--surface);
-                  color:var(--txt);box-shadow:0 0 0 3px var(--ring);outline:none}
-  .list .thint{color:var(--dim);font-size:11.5px;margin:9px 2px 0;opacity:.85}
-  .list .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:13px}
-  .list .time{font-family:var(--mono);font-size:11.5px;color:var(--dim);white-space:nowrap}
-  .list table button{padding:6px 12px;border-radius:10px;font-size:12.5px;box-shadow:none;white-space:nowrap}
-  .list td.ops{white-space:nowrap}
-  .list td.ops button{padding:5px 9px}
-  .list td.ops button + button{margin-left:5px}
-  .list table button:hover{color:var(--bad);border-color:var(--bad);background:var(--bad-bg)}
+/* ================= 卡片体系 ================= */
+.card{background:var(--card);border-radius:var(--r-card);box-shadow:var(--shadow);padding:22px;margin-top:22px}
+.card-head{display:flex;align-items:baseline;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.card-head h2{font-size:20px;font-weight:700}
+.card-head .meta{margin-left:auto;font-size:12.5px;color:var(--tx2);font-variant-numeric:tabular-nums}
+.hint{font-size:12.5px;color:var(--tx2);line-height:1.6;margin-top:8px}
+.hint2{font-size:11.5px;color:var(--tx3);line-height:1.6;margin-top:8px}
+.empty{color:var(--tx2);text-align:center;padding:28px 16px;font-size:13px}
+.err{color:var(--red);font-size:12.5px;margin-top:10px;white-space:pre-wrap;min-height:0}
 
-  /* 版本小标 */
-  .list .rgn{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:7px;
-       font-size:10.5px;font-weight:600;letter-spacing:.02em;vertical-align:2px;
-       background:var(--idle-bg);color:var(--dim)}
+/* ================= 余额卡 ================= */
+.bal-top{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.bal-chip{flex:1 1 150px;background:var(--card2);border:1px solid var(--line);border-radius:var(--r-row);
+  padding:13px 15px;transition:.18s}
+.bal-chip .bk{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3)}
+.bal-chip .bv{font-family:var(--mono);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;
+  margin-top:3px;letter-spacing:-.02em}
+.bal-chip .bs{font-size:9.5px;color:var(--tx3);font-family:var(--mono)}
+.bal-scroll{max-height:260px;overflow-y:auto;border-top:1px solid var(--line);margin-top:12px;
+  scrollbar-width:thin;overscroll-behavior:contain}
+.bal-scroll::-webkit-scrollbar{width:8px}
+.bal-scroll::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
+.bal-scroll::-webkit-scrollbar-track{background:transparent}
+.bal-item{border-bottom:1px solid var(--line)}
+.bal-item:last-child{border-bottom:0}
+.bal-row{display:grid;grid-template-columns:66px minmax(0,1fr) 104px 64px;gap:9px;align-items:center;
+  padding:11px 6px;font-size:13px;cursor:pointer;border-radius:10px;transition:background .15s}
+.bal-row:hover{background:var(--card2)}
+.bal-pf{font-family:var(--mono);font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.1em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bal-nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bal-rt{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700;text-align:right;white-space:nowrap;font-size:15px}
+.bal-rt small{font-size:9.5px;color:var(--tx3);font-weight:600;margin-left:3px;letter-spacing:0}
+.bal-ex{font-family:var(--mono);font-size:10.5px;color:var(--tx3);text-align:right;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bal-ex.warn{color:var(--orange-ink)}
+.bal-ex.bad{color:var(--red)}
+.bal-sum{font-family:var(--mono);font-size:10.5px;color:var(--tx3);padding:2px 0 6px}
+.bal-det{padding:0 6px 12px 6px;display:grid;gap:3px}
+.bal-pack{display:grid;grid-template-columns:minmax(0,1fr) 64px 76px;gap:8px;font-family:var(--mono);
+  font-size:11px;color:var(--tx2)}
+.bal-pack b{color:var(--tx);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.bal-pack span:last-child{text-align:right}
+@media (max-width:600px){
+  .bal-row{grid-template-columns:46px minmax(0,1fr) 72px 54px;gap:5px;font-size:12px}
+  .bal-rt{font-size:13.5px}
+}
 
-  .tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
-       font-size:12px;font-weight:600;white-space:nowrap}
-  .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}
-  .t-ok{background:var(--ok-bg);color:var(--ok)}
-  .t-warn{background:var(--warn-bg);color:var(--warn)}
-  .t-bad{background:var(--bad-bg);color:var(--bad)}
-  /* 被封禁：只留备注清晰，其余全部毛玻璃模糊，并盖一枚红章 */
-  .list tbody tr.ban{position:relative}
-  .list tbody tr.ban td:not(.labcell):not(.ops){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
-  /* 限流/耗尽：数字列模糊，但状态格与操作列保持清晰，解限红字和删除键必须能看能点 */
-  .list tbody tr.rate{position:relative}
-  .list tbody tr.rate td:not(.labcell):not(.st):not(.ops){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
-  /* 操作列永远清晰可点：模糊只是视觉遮蔽，不能把删除按钮也一起废掉 */
-  .list tbody tr.ban td.ops,
-  .list tbody tr.rate td.ops{filter:none;opacity:1;user-select:auto;position:relative;z-index:5}
-  .banstamp.warn{border-color:var(--warn);color:var(--warn);background:var(--warn-bg);box-shadow:inset 0 0 0 1px rgba(190,124,15,.18);left:76%}
-  .banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-9deg);
-    border:2px solid var(--bad);border-radius:8px;padding:2px 10px 1px;background:var(--bad-bg);
-    color:var(--bad);font:700 14px/1.5 var(--mono);letter-spacing:.28em;text-indent:.28em;
-    box-shadow:inset 0 0 0 1px rgba(191,53,41,.18);opacity:.92;pointer-events:none;white-space:nowrap}
-  .washint{color:var(--bad);font-size:12.5px;margin-top:2px;font-weight:600}
-  .t-idle{background:var(--idle-bg);color:var(--idle)}
-  .hint{color:var(--dim);font-size:12.5px;margin-top:9px}
-  code{font-family:var(--mono);font-size:11.5px;background:var(--idle-bg);color:var(--txt);padding:2px 6px;border-radius:6px}
-  .empty{color:var(--dim);text-align:center;padding:26px 16px;font-size:13px}
-  .err{color:var(--bad);font-size:13px;margin-top:10px;white-space:pre-wrap}
+/* 到期提醒条（余额卡内） */
+.exp-strip{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-row);
+  border:1px solid var(--line);background:var(--card2);display:none}
+.exp-strip.on{display:block}
+.exp-strip.has-risk{border-color:color-mix(in srgb,var(--red) 35%,transparent);background:color-mix(in srgb,var(--red) 5%,var(--card2))}
+.exp-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;
+  padding-bottom:9px;border-bottom:1px dashed var(--line)}
+.exp-head .eh-t{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--tx3)}
+.exp-head .eh-v{font-family:var(--mono);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;color:var(--tx)}
+.exp-head .eh-v.risk{color:var(--red)}
+.exp-head .eh-s{font-family:var(--mono);font-size:10.5px;color:var(--tx3)}
+.exp-head .eh-r{font-family:var(--mono);font-size:10.5px;color:var(--red);margin-left:auto}
+.exp-lines{margin-top:9px;display:grid;gap:2px}
+.exp-pk{display:grid;grid-template-columns:64px minmax(0,1fr) 96px 112px;gap:10px;align-items:center;
+  font-size:12.5px;padding:5px 8px;border-left:2px solid transparent;border-radius:5px}
+.exp-pk.t-red{border-left-color:var(--red);background:color-mix(in srgb,var(--red) 6%,transparent)}
+.exp-pk.t-orange{border-left-color:var(--orange);background:color-mix(in srgb,var(--orange) 7%,transparent)}
+.exp-pk.t-gray{border-left-color:var(--line-2)}
+.exp-pk .pk-pf{font-family:var(--mono);font-size:9px;color:var(--tx3);text-transform:uppercase;letter-spacing:.1em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-pk .pk-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx);font-weight:600}
+.exp-pk .pk-nm small{color:var(--tx3);font-weight:400;font-family:var(--mono);font-size:10.5px;margin-left:6px}
+.exp-pk .pk-amt{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;text-align:right;
+  white-space:nowrap;font-size:13px}
+.exp-pk.t-red .pk-amt{color:var(--red)}
+.exp-pk.t-orange .pk-amt{color:var(--orange-ink)}
+.exp-pk .pk-when{font-family:var(--mono);font-size:10.5px;color:var(--tx3);text-align:right;white-space:nowrap}
+.exp-pk.t-red .pk-when{color:var(--red);font-weight:700}
+.exp-pk.t-orange .pk-when{color:var(--orange-ink);font-weight:700}
+.exp-more{font-family:var(--mono);font-size:11px;color:var(--tx3);padding:6px 0 0 10px}
+@media (max-width:600px){
+  .exp-pk{grid-template-columns:52px minmax(0,1fr) 74px 88px;gap:6px;font-size:11.5px;padding:5px 5px}
+  .exp-head .eh-v{font-size:15px}
+}
 
-  /* 设备通行证 */
-  .pass-input{width:100%;box-sizing:border-box;margin-top:4px;padding:9px 11px;border:1px solid var(--line-2);
-    border-radius:9px;background:var(--surface-2);color:var(--txt);font-family:var(--mono);font-size:11.5px;
-    line-height:1.55;resize:vertical;outline:none;transition:border-color .15s,box-shadow .15s}
-  .pass-input:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--ring)}
-  .pass-ok{display:flex;align-items:center;gap:8px;margin-top:4px;padding:9px 11px;border-radius:9px;
-    background:var(--ok-bg);color:var(--ok);font-size:12.5px;font-family:var(--mono);word-break:break-all}
-  .pass-bad{background:var(--warn-bg);color:var(--warn)}
-  .pass-help{margin-top:10px;padding:11px 12px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line)}
-  .pass-help pre{margin:6px 0 0;font-family:var(--mono);font-size:11px;line-height:1.6;color:var(--txt);
-    white-space:pre-wrap;word-break:break-all}
-  .pass-steps{margin:10px 0 0;padding-left:18px;font-size:12.5px;color:var(--dim);line-height:1.7}
-  .pass-steps li{margin:2px 0}
+/* ================= 趋势卡 ================= */
+.trend-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.tcell{background:var(--card2);border:1px solid var(--line);border-radius:var(--r-row);padding:16px;min-width:0}
+.tcell .th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.tcell .tn{font-weight:700;font-size:13px;letter-spacing:-.01em;color:var(--tx)}
+.tcell .tv{font-family:var(--mono);font-size:22px;font-weight:700;line-height:1.15;color:var(--tx);
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin-top:4px}
+.tcell .tv .u{font-size:10.5px;color:var(--tx3);font-weight:600;margin-left:4px;letter-spacing:0}
+.tcell .tsub{font-family:var(--mono);font-size:10.5px;color:var(--tx3);margin-top:4px;
+  font-variant-numeric:tabular-nums;line-height:1.5}
+.tcell svg.spark{display:block;width:100%;height:50px;margin-top:10px;color:var(--blue)}
+.tcell .taxis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;
+  color:var(--tx3);margin-top:5px;font-variant-numeric:tabular-nums}
+.tpill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-family:var(--mono);
+  font-size:10px;background:var(--green-bg);color:var(--green-ink);white-space:nowrap}
+.tpill.idle{background:var(--seg-bg);color:var(--tx2)}
+.tempty{padding:18px;text-align:center;color:var(--tx2);font-size:12.5px}
+.tcell.acc .th{justify-content:flex-start;gap:8px}
+.tcell.acc .tpf{font-size:9.5px;font-weight:700;letter-spacing:.05em;padding:1px 7px;border-radius:6px;
+  background:var(--seg-bg);color:currentColor;flex:0 0 auto}
+.tcell.acc .tname{font-size:12.5px;font-weight:600;color:var(--tx);letter-spacing:-.01em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcell.acc .tv{font-size:20px}
+.tcell.acc .tsub{font-size:10px}
+.tcell .taccs{display:flex;flex-direction:column;gap:3px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
+.tcell .tacct{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--tx2)}
+.tcell .tacct b{color:var(--tx);font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
 
-  @keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-  .card,.login-card,.topbar,.tabs{animation:rise .55s cubic-bezier(.22,.9,.28,1) both}
-  .col>.card:nth-child(2){animation-delay:.06s}
-  .col:nth-child(2)>.card{animation-delay:.12s}
-  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ================= 分段控件（iOS Segmented） ================= */
+.seg-wrap{display:flex;justify-content:center;margin:30px 0 4px}
+.tabs{display:inline-flex;background:var(--seg-bg);border-radius:12px;padding:3px;gap:2px;max-width:100%}
+.tab{display:inline-flex;align-items:center;gap:7px;padding:7px 22px;border-radius:9px;font-size:14px;
+  font-weight:500;color:var(--tx2);white-space:nowrap;transition:.2s}
+.tab:hover{color:var(--tx)}
+.tab.on{background:var(--card);color:var(--tx);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.tab b{font-weight:700;font-family:var(--mono);font-size:11px;padding:1px 7px;border-radius:999px;
+  background:var(--seg-bg);color:var(--tx2);font-variant-numeric:tabular-nums}
+.tab.on b{background:var(--seg-bg);color:var(--tx)}
+@media (max-width:520px){.tab{padding:7px 13px;font-size:13px}}
 
-  @media (max-width:1080px){
-    .grid{grid-template-columns:minmax(0,1fr)}
-    .topbar{position:static}
-  }
-  @media (max-width:640px){
-    #loginView{min-height:auto;padding:36px 0}
-    .topbar .gh{padding:11px 12px}
-    .topbar .gh .gh-t{display:none}
-    .list table,.list tbody,.list tr,.list td{display:block}
-    .list thead{display:none}
-    .list tbody{display:grid;gap:10px}
-    .list tr{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}
-    .list td{display:flex;align-items:center;justify-content:space-between;gap:14px;
-             padding:5px 0;border:0;text-align:right}
-    .list td::before{content:attr(data-label);flex:0 0 auto;text-align:left;font-family:var(--mono);
-             font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
-    .list td:first-child{font-size:15px;padding-bottom:9px;margin-bottom:5px;border-bottom:1px solid var(--line)}
-    .list td:first-child::before{display:none}
-    .list td.st{flex-wrap:wrap;justify-content:flex-end}
-    .list td.st>div{flex:1 1 100%;text-align:right;margin-top:4px}
-    .list td:last-child{padding-top:9px}
-    .tab{padding:8px 13px;font-size:13px}
-  }
-  /* ---------- 通知设置弹窗 ---------- */
-  .nv-mask{position:fixed;inset:0;z-index:60;background:rgba(8,15,24,.42);
-    display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(3px)}
-  .nv-card{width:min(560px,100%);max-height:min(88vh,820px);display:flex;flex-direction:column;
-    background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh-2);overflow:hidden}
-  .nv-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
-  .nv-head h3{margin:0;font-size:15px}
-  .nv-x{border:0;background:none;font-size:20px;line-height:1;color:var(--dim);padding:4px 8px;box-shadow:none}
-  .nv-x:hover{color:var(--txt);transform:none}
-  .nv-body{padding:6px 18px 14px;overflow:auto}
-  .nv-sec{padding:12px 0;border-bottom:1px dashed var(--line)}
-  .nv-sec:last-child{border-bottom:0}
-  .nv-h{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;margin-bottom:10px;cursor:pointer}
-  .nv-h input{width:15px;height:15px;accent-color:var(--pri);cursor:pointer}
-  .nv-row{display:flex;align-items:center;gap:10px;margin-bottom:7px}
-  .nv-row>span{width:56px;flex:none;font-size:12.5px;color:var(--dim)}
-  .nv-row input,.nv-row select{flex:1;min-width:0;font-size:13px;padding:8px 10px;border-radius:9px;
-    border:1px solid var(--line-2);background:var(--surface-2);color:var(--txt);font-family:inherit}
-  .nv-row input:focus,.nv-row select:focus{outline:2px solid var(--ring);border-color:var(--pri)}
-  .nv-tip{margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--dim)}
-  .nv-tip code{font-family:var(--mono);font-size:11px;padding:1px 5px;border-radius:5px;background:var(--surface-2)}
-  .nv-warn{color:var(--warn)}
-  .nv-tip a{color:var(--pri);text-decoration:none}
-  .nv-tip a:hover{text-decoration:underline}
-  .nv-copy{flex:none;padding:6px 11px;font-size:12px;border-radius:8px;box-shadow:none;white-space:nowrap}
-  .nv-cmd{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border-radius:9px;
-    background:var(--surface-2);border:1px solid var(--line)}
-  .nv-cmd code{flex:1;min-width:0;font-family:var(--mono);font-size:11.5px;color:var(--txt);overflow-x:auto;white-space:nowrap}
-  .nv-os{display:inline-flex;gap:2px;margin-top:8px;padding:2px;background:var(--surface-2);
-    border:1px solid var(--line);border-radius:8px}
-  .nv-os button{padding:4px 12px;border:0;background:none;border-radius:6px;font-size:11.5px;
-    color:var(--dim);box-shadow:none}
-  .nv-os button:hover{color:var(--pri);transform:none}
-  .nv-os button.on{background:var(--surface);color:var(--txt);box-shadow:0 1px 2px rgba(15,23,42,.08)}
-  .nv-foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
-  .nv-foot button{padding:8px 16px;font-size:13px}
-  .nv-msg{flex:1;font-size:12px;color:var(--dim);min-height:16px}
+/* ================= 面板网格 ================= */
+.dash-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:22px;margin-top:8px}
+.dash-grid .card{margin-top:0}
+.col{display:flex;flex-direction:column;gap:22px;min-width:0}
+.dash-grid .col .card{margin-top:0}
+@media (max-width:860px){.dash-grid{grid-template-columns:1fr}}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.actions .err{flex:1 1 100%;margin-top:4px}
 
-  /* EXPORT */
-  .ex-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-  .ex-tools button{padding:5px 11px;font-size:12px;border-radius:8px;box-shadow:none}
-  .ex-tools .ex-cnt{margin-left:auto;font-size:12px;color:var(--dim)}
-  .ex-list{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:min(38vh,320px);background:var(--surface-2)}
-  .ex-row{display:flex;align-items:center;gap:9px;padding:8px 11px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
-  .ex-row:last-child{border-bottom:0}
-  .ex-row:hover{background:var(--surface)}
-  .ex-row input{width:15px;height:15px;flex:none;accent-color:var(--pri);cursor:pointer}
-  .ex-pf{flex:none;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:2px 6px;border-radius:5px;
-    background:var(--surface);border:1px solid var(--line);color:var(--dim);text-transform:uppercase}
-  .ex-lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ex-sub{flex:none;font-size:11.5px;color:var(--dim)}
-  .ex-mode{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 2px;font-size:13px}
-  .ex-mode label{display:flex;align-items:center;gap:7px;cursor:pointer}
-  .ex-mode input{width:15px;height:15px;accent-color:var(--pri);cursor:pointer}
-  .ex-empty{padding:22px;text-align:center;font-size:12.5px;color:var(--dim)}
+/* ================= 账号列表（卡片化表格） ================= */
+.list table{width:100%;border-collapse:separate;border-spacing:0 8px;font-size:13.5px}
+.list thead th{text-align:left;padding:2px 14px 0;color:var(--tx3);font-family:var(--mono);font-size:10px;
+  letter-spacing:.12em;text-transform:uppercase;font-weight:600;white-space:nowrap}
+.list tbody td{background:var(--card2);padding:13px 14px;vertical-align:middle;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.list tbody td:first-child{border-left:1px solid var(--line);border-radius:var(--r-row) 0 0 var(--r-row)}
+.list tbody td:last-child{border-right:1px solid var(--line);border-radius:0 var(--r-row) var(--r-row) 0}
+.list tbody tr{transition:background .16s ease;position:relative}
+.list tbody tr:hover td{background:color-mix(in srgb,var(--card2) 88%,var(--blue) 4%)}
+/* 名字 + 铅笔：就地改名 */
+.list .lab-wrap{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.list td.labcell{white-space:nowrap}
+.list .lab{cursor:pointer;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-weight:600;font-size:14px;border-bottom:1px dashed transparent;transition:border-color .15s}
+.list .lab:hover{border-bottom-color:var(--tx2)}
+.list .pen{width:26px;height:26px;padding:0;flex:0 0 auto;display:inline-grid;place-items:center;
+  border-radius:50%;background:transparent;color:var(--tx3);cursor:pointer;
+  transition:color .15s,background .15s}
+.list .pen svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.list .pen:hover,.list .pen:focus-visible{color:var(--blue);background:var(--seg-bg)}
+.list .lab-edit{font:inherit;font-weight:600;font-size:13.5px;padding:6px 10px;width:auto;min-width:130px;
+  max-width:210px;border:1px solid var(--blue);border-radius:10px;background:var(--card);
+  color:var(--tx);box-shadow:0 0 0 3px var(--ring);outline:none}
+.list .thint{color:var(--tx3);font-size:11.5px;margin:2px 6px 0;opacity:.9}
+.list .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:13px}
+.list .num.gain{color:var(--green-ink);font-weight:600}
+.list .time{font-family:var(--mono);font-size:11px;color:var(--tx3);white-space:nowrap}
+.list td.time{font-variant-numeric:tabular-nums}
+.list td.st{font-size:12.5px;color:var(--tx2);line-height:1.5}
+.list table button{padding:5px 13px;border-radius:980px;font-size:12.5px;font-weight:500;
+  background:var(--seg-bg);color:var(--tx);white-space:nowrap}
+.list table button:hover{background:var(--red-bg);color:var(--red)}
+.list td.ops{white-space:nowrap;text-align:right}
+.list td.ops button + button{margin-left:6px}
+/* 版本小标 */
+.list .rgn{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:6px;
+  font-size:10px;font-weight:700;letter-spacing:.02em;vertical-align:2px;
+  background:var(--seg-bg);color:var(--tx2)}
+/* 状态标签 */
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px}
+.t-ok{background:var(--green-bg);color:var(--green-ink)}
+.t-warn{background:var(--orange-bg);color:var(--orange-ink)}
+.t-bad{background:var(--red-bg);color:var(--red)}
+.t-idle{background:var(--seg-bg);color:var(--tx2)}
+/* 封禁：数字列毛玻璃 + 红章；限流同理，但状态列与操作列保持清晰 */
+.list tbody tr.ban td:not(.labcell):not(.ops):not(.gain){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+.list tbody tr.rate td:not(.labcell):not(.st):not(.ops):not(.gain){filter:blur(4.2px) saturate(.55);opacity:.4;user-select:none}
+.list tbody tr.rate td.gain,
+.list tbody tr.ban td.gain{filter:none;opacity:1;user-select:auto}
+.list tbody tr.ban td.ops,
+.list tbody tr.rate td.ops{filter:none;opacity:1;user-select:auto;position:relative;z-index:5}
+.banstamp{position:absolute;left:52%;top:50%;z-index:4;transform:translate(-50%,-50%) rotate(-8deg);
+  border:1.5px solid var(--red);border-radius:8px;padding:2px 10px 1px;background:color-mix(in srgb,var(--red) 8%,var(--card2));
+  color:var(--red);font:700 13px/1.5 var(--mono);letter-spacing:.26em;text-indent:.26em;
+  opacity:.92;pointer-events:none;white-space:nowrap}
+.banstamp.warn{border-color:var(--orange);color:var(--orange-ink);background:color-mix(in srgb,var(--orange) 10%,var(--card2));
+  left:auto;right:86px;transform:translateY(-50%) rotate(-8deg)}
+.washint{color:var(--red);font-size:12px;margin-top:3px;font-weight:600}
+/* 移动端：表格折叠为卡片行 */
+@media (max-width:760px){
+  .list table,.list tbody,.list tr,.list td{display:block}
+  .list thead{display:none}
+  .list tbody{border-spacing:0}
+  .list tbody tr{background:var(--card2);border:1px solid var(--line);border-radius:16px;
+    padding:13px 16px;margin-bottom:10px}
+  .list tbody td{border:0;background:transparent;padding:4px 0;display:flex;align-items:center;
+    justify-content:space-between;gap:14px;text-align:right}
+  .list tbody td::before{content:attr(data-label);flex:0 0 auto;text-align:left;font-family:var(--mono);
+    font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--tx3)}
+  .list tbody td:first-child{font-size:15px;padding-bottom:9px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+  .list tbody td:first-child::before{display:none}
+  .list tbody td.st{flex-wrap:wrap;justify-content:flex-end}
+  .list tbody td.st>div{flex:1 1 100%;text-align:right;margin-top:4px}
+  .list tbody td:last-child{padding-top:9px}
+}
 
-  /* TREND */
-  .trend{margin-bottom:18px}
-  .bal{margin-bottom:18px}
-  .bal-top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-  .bal-chip{flex:1 1 120px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:var(--surface-2)}
-  .bal-chip .bk{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
-  .bal-chip .bv{font-family:var(--mono);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px;letter-spacing:-.02em}
-  .bal-chip .bs{font-size:9.5px;color:var(--dim);font-family:var(--mono)}
-  .bal-scroll{max-height:248px;overflow-y:auto;border-top:1px solid var(--line);margin-top:2px;
-              scrollbar-width:thin;overscroll-behavior:contain}
-  .bal-scroll::-webkit-scrollbar{width:8px}
-  .bal-scroll::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:99px}
-  .bal-scroll::-webkit-scrollbar-track{background:transparent}
-  .bal-item{border-bottom:1px solid var(--line)}
-  .bal-item:last-child{border-bottom:0}
-  .bal-row{display:grid;grid-template-columns:66px minmax(0,1fr) 104px 64px;gap:9px;align-items:center;
-           padding:10px 4px;font-size:13px;cursor:pointer;border-radius:8px}
-  .bal-row:hover{background:var(--surface-2)}
-  .bal-pf{font-family:var(--mono);font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;
-          overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .bal-nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-  .bal-rt{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700;text-align:right;white-space:nowrap;font-size:15px}
-  .bal-rt small{font-size:9.5px;color:var(--dim);font-weight:600;margin-left:3px;letter-spacing:0}
-  .bal-ex{font-family:var(--mono);font-size:10.5px;color:var(--dim);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .bal-ex.warn{color:var(--warn)}
-  .bal-ex.bad{color:var(--bad)}
-  .bal-sum{font-family:var(--mono);font-size:10.5px;color:var(--dim);padding:0 0 4px}
-  .bal-det{padding:0 4px 10px 4px;display:grid;gap:3px}
-  .bal-det[hidden]{display:none}
-  .bal-pack{display:grid;grid-template-columns:minmax(0,1fr) 64px 76px;gap:8px;
-            font-family:var(--mono);font-size:11px;color:var(--dim)}
-  .bal-pack b{color:var(--txt);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
-  .bal-pack span:last-child{text-align:right}
-  /* 绉垎鍒版湡鎻愰啋锛堝祵鍦ㄤ綑棰濆崱鐗囧唴锛屾寜鍖呭垪鍑猴級 */
-  .exp-strip{margin:0 0 10px;padding:11px 13px;border-radius:10px;
-             border:1px solid var(--line);background:var(--surface-2);display:none}
-  .exp-strip.on{display:block}
-  .exp-strip.has-risk{border-color:rgba(191,53,41,.35);background:rgba(191,53,41,.045)}
-  .exp-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;
-            padding-bottom:9px;border-bottom:1px dashed var(--line)}
-  .exp-head .eh-t{font-family:var(--mono);font-size:10px;letter-spacing:.1em;
-                  text-transform:uppercase;color:var(--dim)}
-  .exp-head .eh-v{font-family:var(--mono);font-size:17px;font-weight:700;
-                  font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--txt)}
-  .exp-head .eh-v.risk{color:var(--bad)}
-  .exp-head .eh-s{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
-  .exp-head .eh-r{font-family:var(--mono);font-size:10.5px;color:var(--bad);margin-left:auto}
-  .exp-lines{margin-top:9px;display:grid;gap:2px}
-  .exp-pk{display:grid;grid-template-columns:64px minmax(0,1fr) 96px 112px;gap:10px;align-items:center;
-          font-size:12.5px;padding:5px 8px;border-left:2px solid transparent;border-radius:5px}
-  .exp-pk.t-red{border-left-color:var(--bad);background:rgba(191,53,41,.055)}
-  .exp-pk.t-orange{border-left-color:var(--warn);background:rgba(190,124,15,.05)}
-  .exp-pk.t-gray{border-left-color:var(--line-2)}
-  .exp-pk .pk-pf{font-family:var(--mono);font-size:9px;color:var(--dim);
-                 text-transform:uppercase;letter-spacing:.1em;
-                 overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .exp-pk .pk-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-                 color:var(--txt);font-weight:600}
-  .exp-pk .pk-nm small{color:var(--dim);font-weight:400;font-family:var(--mono);
-                       font-size:10.5px;margin-left:6px}
-  .exp-pk .pk-amt{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;
-                  text-align:right;white-space:nowrap;font-size:13px}
-  .exp-pk.t-red .pk-amt{color:var(--bad)}
-  .exp-pk.t-orange .pk-amt{color:var(--warn)}
-  .exp-pk .pk-when{font-family:var(--mono);font-size:10.5px;color:var(--dim);
-                   text-align:right;white-space:nowrap}
-  .exp-pk.t-red .pk-when{color:var(--bad);font-weight:700}
-  .exp-pk.t-orange .pk-when{color:var(--warn);font-weight:700}
-  .exp-more{font-family:var(--mono);font-size:11px;color:var(--dim);padding:6px 0 0 10px}
-  @media (max-width:600px){
-    .exp-pk{grid-template-columns:52px minmax(0,1fr) 74px 88px;gap:6px;font-size:11.5px;padding:5px 5px}
-    .exp-head .eh-v{font-size:15px}
-  }
-  @media (max-width:600px){
-    .bal-row{grid-template-columns:58px minmax(0,1fr) 96px 58px;gap:6px;font-size:12.5px}
-    .bal-rt{font-size:13.5px}
-  }
-  .trend-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
-  .tcell{border:1px solid var(--line);border-radius:14px;padding:14px 15px;background:var(--surface-2);min-width:0}
-  .tcell .th{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
-  .tcell .tn{font-weight:700;font-size:13px;letter-spacing:-.01em;color:var(--txt)}
-  .tcell .tv{font-family:var(--mono);font-size:22px;font-weight:700;line-height:1.15;color:var(--txt);
-             font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin-top:4px}
-  .tcell .tv .u{font-size:10.5px;color:var(--dim);font-weight:600;margin-left:4px;letter-spacing:0}
-  .tcell .tsub{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:4px;
-               font-variant-numeric:tabular-nums;line-height:1.5}
-  .tcell svg.spark{display:block;width:100%;height:50px;margin-top:10px}
-  .tcell .taxis{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;
-                color:var(--dim);margin-top:5px;font-variant-numeric:tabular-nums}
-  .tpill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-family:var(--mono);
-         font-size:10px;background:var(--ok-bg);color:var(--ok);white-space:nowrap}
-  .tpill.idle{background:var(--idle-bg);color:var(--dim)}
-  .tempty{padding:18px;text-align:center;color:var(--dim);font-size:12.5px}
-  .tcell.acc .th{justify-content:flex-start;gap:8px}
-  .tcell.acc .tpf{font-size:9.5px;font-weight:700;letter-spacing:.05em;padding:1px 7px;border-radius:6px;
-    background:var(--idle-bg);color:currentColor;flex:0 0 auto}
-  .tcell.acc .tname{font-size:12.5px;font-weight:600;color:var(--txt);letter-spacing:-.01em;
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tcell.acc .tv{font-size:20px}
-  .tcell.acc .tsub{font-size:10px}
-  .tcell .taccs{display:flex;flex-direction:column;gap:3px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}
-  .tcell .tacct{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--dim)}
-  .tcell .tacct b{color:var(--txt);font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
+/* ================= 表单控件 ================= */
+input,select{font:inherit;padding:11px 14px;border:1px solid var(--line-2);border-radius:12px;
+  background:var(--card2);color:var(--tx);outline:none;transition:border-color .18s,box-shadow .18s;width:100%}
+input::placeholder{color:var(--tx3)}
+input:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--ring)}
+input[type="checkbox"],input[type="radio"]{width:15px;height:15px;accent-color:var(--blue);cursor:pointer;flex:none}
+textarea.tokarea{width:100%;box-sizing:border-box;min-height:112px;max-height:280px;resize:vertical;
+  padding:12px;margin-top:10px;border-radius:var(--r-row);border:1px solid var(--line);
+  background:var(--card2);color:var(--tx);font-family:var(--mono);font-size:11.5px;line-height:1.55;
+  outline:none;transition:border-color .15s,box-shadow .15s}
+textarea.tokarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--ring)}
+#wbTokStatus{white-space:pre-line;line-height:1.6}
+.lbl{display:block;font-size:12.5px;font-weight:600;color:var(--tx2);margin-bottom:9px}
 
+/* ================= 通知 / 导出 弹窗 ================= */
+.nv-mask{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.4);backdrop-filter:blur(6px);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+  animation:fadeIn .2s ease both}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.nv-card{width:min(560px,100%);max-height:min(88vh,820px);display:flex;flex-direction:column;
+  background:var(--card);border-radius:22px;box-shadow:var(--shadow-pop);overflow:hidden;
+  animation:sheetIn .28s cubic-bezier(.2,.9,.3,1) both}
+@keyframes sheetIn{from{opacity:0;transform:translateY(24px) scale(.97)}to{opacity:1;transform:none}}
+.nv-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.nv-head h3{margin:0;font-size:18px}
+.nv-x{border:0;background:none;font-size:20px;line-height:1;color:var(--tx2);padding:4px 8px;border-radius:8px}
+.nv-x:hover{color:var(--tx);background:var(--seg-bg)}
+.nv-body{padding:6px 20px 14px;overflow:auto}
+.nv-sec{padding:14px 0;border-bottom:1px dashed var(--line)}
+.nv-sec:last-child{border-bottom:0}
+.nv-h{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;margin-bottom:10px;cursor:pointer}
+.nv-row{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+.nv-row>span{width:56px;flex:none;font-size:12.5px;color:var(--tx2)}
+.nv-row input,.nv-row select{flex:1;min-width:0;font-size:13px;padding:8px 11px;border-radius:10px;
+  border:1px solid var(--line);background:var(--card2);color:var(--tx);font-family:inherit;width:auto}
+.nv-row input:focus,.nv-row select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px var(--ring)}
+.nv-tip{margin:8px 0 0;font-size:11.5px;line-height:1.7;color:var(--tx2)}
+.nv-tip code{font-family:var(--mono);font-size:11px;padding:1px 5px;border-radius:5px;background:var(--seg-bg)}
+.nv-warn{color:var(--orange-ink)}
+.nv-tip a{color:var(--blue);text-decoration:none}
+.nv-tip a:hover{text-decoration:underline}
+.nv-copy{flex:none;padding:6px 11px;font-size:12px;border-radius:980px;background:var(--seg-bg);white-space:nowrap}
+.nv-copy:hover{background:color-mix(in srgb,var(--seg-bg) 70%,var(--tx) 12%)}
+.nv-cmd{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:10px;
+  background:var(--card2);border:1px solid var(--line)}
+.nv-cmd code{flex:1;min-width:0;font-family:var(--mono);font-size:11.5px;color:var(--tx);overflow-x:auto;
+  white-space:nowrap;background:none;padding:0}
+.nv-os{display:inline-flex;gap:2px;margin-top:8px;padding:2px;background:var(--seg-bg);border-radius:9px}
+.nv-os button{padding:4px 12px;border:0;background:none;border-radius:7px;font-size:11.5px;color:var(--tx2)}
+.nv-os button:hover{color:var(--tx)}
+.nv-os button.on{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.nv-foot{display:flex;align-items:center;gap:10px;padding:13px 20px;border-top:1px solid var(--line);background:var(--card2)}
+.nv-foot button{padding:8px 16px;font-size:13px;border-radius:980px;background:var(--seg-bg)}
+.nv-foot button.pri{background:var(--blue);color:#fff}
+.nv-msg{flex:1;font-size:12px;color:var(--tx2);min-height:16px}
+/* EXPORT 弹窗内部 */
+.ex-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ex-tools button{padding:5px 12px;font-size:12px;border-radius:980px;background:var(--seg-bg)}
+.ex-tools .ex-cnt{margin-left:auto;font-size:12px;color:var(--tx2)}
+.ex-list{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:min(38vh,320px);background:var(--card2)}
+.ex-row{display:flex;align-items:center;gap:9px;padding:9px 12px;border-bottom:1px solid var(--line);
+  cursor:pointer;font-size:13px}
+.ex-row:last-child{border-bottom:0}
+.ex-row:hover{background:var(--card)}
+.ex-pf{flex:none;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:2px 6px;border-radius:5px;
+  background:var(--card);border:1px solid var(--line);color:var(--tx2);text-transform:uppercase}
+.ex-lab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-sub{flex:none;font-size:11.5px;color:var(--tx2)}
+.ex-mode{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 2px;font-size:13px}
+.ex-mode label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.ex-empty{padding:22px;text-align:center;font-size:12.5px;color:var(--tx2)}
+
+/* ================= 登录页 ================= */
+#loginView{min-height:calc(100dvh - 56px);display:grid;place-items:center;padding:30px 0}
+.login-card{background:var(--card);border-radius:24px;box-shadow:var(--shadow-pop);
+  padding:42px 38px;width:min(420px,100%);text-align:center}
+.login-card .big{font-size:42px;margin-bottom:12px}
+.login-card h1{font-size:25px;margin-bottom:6px}
+.login-card .sub{color:var(--tx2);font-size:14px;margin-bottom:24px}
+.login-card input{margin-bottom:12px;text-align:center}
+.login-card .btn{width:100%;margin-bottom:4px}
+.login-card .hint{margin-top:14px}
+.login-card .err{margin-top:8px}
+
+/* ================= 预留功能 ================= */
+.soon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.soon-item{display:flex;align-items:center;gap:10px;background:var(--card2);border:1.5px dashed var(--tx3);
+  border-radius:var(--r-row);padding:12px 14px;color:var(--tx2);cursor:help;transition:.18s;user-select:none}
+.soon-item:hover{border-color:var(--purple);color:var(--tx);transform:translateY(-1px)}
+.soon-item .ico{font-size:18px;flex:none}
+.soon-item .t{font-size:13.5px;font-weight:600}
+.soon-item .d{font-size:11px;color:var(--tx3);margin-top:2px}
+.soon-item .bd{margin-left:auto;font-size:9.5px;font-weight:700;background:var(--purple);color:#fff;
+  padding:2px 7px;border-radius:999px;white-space:nowrap}
+
+/* ================= Toast ================= */
+.toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(20px);
+  background:var(--tx);color:var(--bg);font-size:13.5px;font-weight:500;border-radius:980px;
+  padding:11px 22px;opacity:0;pointer-events:none;transition:.3s;z-index:200;box-shadow:var(--shadow-pop)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+footer{text-align:center;color:var(--tx3);font-size:12px;margin-top:44px}
+footer a{color:var(--tx2);text-decoration:none}
+footer a:hover{text-decoration:underline}
+
+/* ================= 动效 ================= */
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.card,.hero,.login-card{animation:rise .55s cubic-bezier(.22,.9,.28,1) both}
+.dash-grid .col:nth-child(2) .card{animation-delay:.08s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:520px){
+  .topbar-in{padding:10px 14px}
+  .wrap{padding:0 14px}
+  .login-card{padding:32px 24px}
+}
 </style>
 </head>
 <body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <span class="brand-mini"><span class="apple-logo"></span>签到控制台</span>
+    <span class="topbar-sp"></span>
+    <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" title="GitHub 仓库 · king78big/workbuddy-checkin-live" aria-label="GitHub 仓库">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
+      <span class="gh-t">GitHub</span>
+    </a>
+    <button type="button" id="themeBtn" class="theme-btn" title="深浅色切换">◐</button>
+  </div>
+</header>
+
 <div class="wrap">
 
   <div id="loginView">
-    <div class="brand">
-      <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
-      <div>
-        <div class="eyebrow">Daily Check-in</div>
-        <h1>签到控制台</h1>
-      </div>
-    </div>
-
     <div class="login-card">
+      <div class="big"></div>
+      <h1>签到控制台</h1>
+      <div class="sub">Trae + WorkBuddy · 每日自动签到</div>
       <label class="lbl" for="pwd">登录密码</label>
-      <div class="field">
-        <input id="pwd" type="password" placeholder="输入登录密码" autocomplete="current-password">
-        <button id="loginbtn" class="pri">登录</button>
-      </div>
+      <input id="pwd" type="password" placeholder="输入登录密码" autocomplete="current-password">
+      <button type="button" id="loginbtn" class="btn btn-pri">登录</button>
       <div class="hint">密码即后台的 <code>ADMIN_TOKEN</code>。登录状态存在本机浏览器，公共电脑用完请点「退出登录」。</div>
       <div class="err" id="loginErr"></div>
     </div>
   </div>
 
   <div id="mainView" hidden>
-    <header class="topbar">
-      <div class="brand">
-        <span class="mark"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.6 4.6L19.5 6.8"/></svg></span>
-        <div>
-          <div class="eyebrow">Daily Check-in <span class="ver">3.0.10</span></div>
-          <h1>签到控制台</h1>
-        </div>
+    <div class="upd" id="updBar" hidden>
+      <span class="upd-ic">↑</span>
+      <div class="upd-tx">
+        <b>GitHub 上有新版本</b>
+        <span class="upd-meta" id="updMeta"></span>
       </div>
-      <div class="row">
+      <span class="upd-sp"></span>
+      <button class="upd-pull" id="updPull">一键更新</button>
+      <a class="upd-a" id="updLink" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer">看改动</a>
+      <button class="upd-x" id="updClose" title="本次先不看">&times;</button>
+    </div>
+
+    <section class="hero">
+      <div class="eyebrow">Daily Check-in</div>
+      <h1>一切，自动。<span class="ver-chip">3.1.0</span></h1>
+      <div class="sub">Trae + WorkBuddy 每日签到，一处管理。</div>
+      <div class="chips">
         <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
-        <span class="chip" id="statBan" style="color:var(--bad)" hidden><i class="dot"></i>已封禁 <b id="banCnt">0</b></span>
-        <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" title="GitHub 仓库 · king78big/workbuddy-checkin-live" aria-label="GitHub 仓库">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
-          <span class="gh-t">GitHub</span>
-        </a>
-        <button id="runAll" class="pri">全部签到</button>
-        <button id="exportBtn" title="把全部账号导出成 JSON 文件（可原样再导入）">导出账号</button>
-        <button id="notifyOpen" title="配置签到结果通知">通知</button>
-        <button id="logout">退出登录</button>
+        <span class="chip gain" id="statGainChip" title="今天所有平台签到实际到账的积分合计" hidden><i class="dot"></i>今日获得 <b id="statGain">0</b></span>
+        <span class="chip ban" id="statBan" hidden><i class="dot"></i>已封禁 <b id="banCnt">0</b></span>
       </div>
-      <div class="hint" id="exportTip" hidden style="margin-top:8px"></div>
-    </header>
+      <div class="hero-actions">
+        <button id="runAll" class="btn btn-pri">全部签到</button>
+        <button id="exportBtn" class="btn btn-sec" title="把全部账号导出成 JSON 文件（可原样再导入）">导出账号</button>
+        <button id="notifyOpen" class="btn btn-sec" title="配置签到结果通知">通知</button>
+        <button id="logout" class="btn btn-sec">退出登录</button>
+      </div>
+      <div class="hint" id="exportTip" hidden></div>
+    </section>
 
     <section class="card bal">
       <div class="card-head">
@@ -450,7 +539,6 @@
       <div class="bal-scroll" id="balList"></div>
     </section>
 
-
     <section class="card trend">
       <div class="card-head">
         <h2>剩余积分趋势</h2>
@@ -459,17 +547,20 @@
       <div class="trend-grid" id="trendGrid"><div class="tempty">加载中…</div></div>
     </section>
 
-    <nav class="tabs">
-      <button class="tab on" data-tab="trae">Trae <b id="cntTrae">0</b></button>
-      <button class="tab" data-tab="wb">WorkBuddy <b id="cntWb">0</b></button>
-    </nav>
+    <div class="seg-wrap">
+      <nav class="tabs">
+        <button class="tab on" data-tab="trae">Trae <b id="cntTrae">0</b></button>
+        <button class="tab" data-tab="wb">WorkBuddy <b id="cntWb">0</b></button>
+      </nav>
+    </div>
 
     <section class="panel" id="panel-trae">
-      <div class="grid">
+      <div class="dash-grid">
         <div class="col">
           <div class="card actions">
-            <button class="pri" data-run="trae">立即签到</button>
-            <button data-refresh="trae">刷新</button>
+            <button class="btn btn-pri" data-run="trae">立即签到</button>
+            <button class="btn btn-sec" data-bancheck="trae">检测封禁</button>
+            <button class="btn btn-sec" data-refresh="trae">刷新</button>
             <div class="err" id="err-trae"></div>
           </div>
           <div class="card">
@@ -481,29 +572,37 @@
           <div class="card">
             <div class="card-head"><h2>扫码登录 · Trae</h2></div>
             <div class="row">
-              <button class="pri" id="traeQr">添加账号</button>
+              <button class="btn btn-pri" id="traeQr">添加账号</button>
             </div>
             <div class="hint" id="traeQrStatus">点按钮打开官方登录页，用抖音扫码。登录完成后浏览器会停在一个打不开的本地页面，把地址栏里的整段链接复制过来即可。</div>
-            <div id="traeQrFallback" style="margin-top:10px">
+            <div id="traeQrFallback" style="margin-top:12px">
               <input id="traeQrUrl" placeholder="粘贴登录后地址栏的整段链接（127.0.0.1:17388/…）">
-              <div class="row" style="margin-top:8px">
-                <button id="traeQrClaim">绑定账号</button>
+              <div class="row" style="margin-top:10px">
+                <button id="traeQrClaim" class="btn btn-sec">绑定账号</button>
               </div>
               <div class="err" id="traeQrErr"></div>
             </div>
-            <div class="hint">扫码走官网抖音授权，设备密钥由本服务现场生成并加密保存。全程无需在本机安装或运行任何东西。</div>
+            <div class="hint2">扫码走官网抖音授权，设备密钥由本服务现场生成并加密保存。全程无需在本机安装或运行任何东西。</div>
+            <div class="card-head" style="margin-top:22px"><h2>导入令牌 · Trae</h2></div>
+            <div class="hint">适用于已在别处登录过、只有 refreshToken 的账号（例如 DSH 的 <code>.trae-auth.cn.json</code>）。粘入整个 JSON 或单纯一段 refreshToken 都可以，也支持一次粘多个。</div>
+            <textarea id="traeTokText" class="tokarea" spellcheck="false" placeholder="{&quot;credentials&quot;:[{&quot;accountName&quot;:&quot;...&quot;,&quot;refreshToken&quot;:&quot;...&quot;}]}"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button id="traeTokImport" class="btn btn-sec">导入账号</button>
+            </div>
+            <div class="err" id="traeTokErr"></div>
+            <div class="hint" id="traeTokStatus">导入后账号会跟扫码账号一样参与签到与限流检测。</div>
           </div>
         </div>
       </div>
     </section>
 
     <section class="panel" id="panel-wb" hidden>
-      <div class="grid">
+      <div class="dash-grid">
         <div class="col">
           <div class="card actions">
-            <button class="pri" data-run="wb">立即签到</button>
-            <button data-bancheck="wb">检测封禁</button>
-            <button data-refresh="wb">刷新</button>
+            <button class="btn btn-pri" data-run="wb">立即签到</button>
+            <button class="btn btn-sec" data-bancheck="wb">检测封禁</button>
+            <button class="btn btn-sec" data-refresh="wb">刷新</button>
             <div class="err" id="err-wb"></div>
           </div>
           <div class="card">
@@ -515,18 +614,18 @@
           <div class="card">
             <div class="card-head"><h2>扫码登录 · WorkBuddy</h2></div>
             <div class="row">
-              <button class="pri" id="wbQr">添加账号（国内版）</button>
-              <button class="pri" id="wbQrIntl">添加账号（国际版）</button>
+              <button class="btn btn-pri" id="wbQr">添加账号（国内版）</button>
+              <button class="btn btn-pri" id="wbQrIntl">添加账号（国际版）</button>
             </div>
             <div class="hint" id="wbQrStatus">国内版走 copilot.tencent.com，用微信扫码；国际版走 www.workbuddy.ai，用该站点账号登录。登录完成账号会自动保存。</div>
-            <div class="hint">二维码由官方登录页渲染，本服务不接触你的登录凭据。</div>
+            <div class="hint2">二维码由官方登录页渲染，本服务不接触你的登录凭据。</div>
           </div>
           <div class="card">
             <div class="card-head"><h2>令牌登录 · WorkBuddy</h2></div>
-            <div class="hint">把官网登录后的 access_token / refresh_token JSON 粘在这里，支持一次粘多个账号。格式：{"access_token":"...","refresh_token":"..."}，也接受整段 auth_raw 原样 JSON。</div>
+            <div class="hint">把官网登录后的 access_token / refresh_token JSON 粘在这里，支持一次粘多个账号。格式：{&quot;access_token&quot;:&quot;...&quot;,&quot;refresh_token&quot;:&quot;...&quot;}，也接受整段 auth_raw 原样 JSON。</div>
             <textarea id="wbTokText" class="tokarea" spellcheck="false" placeholder="{&#10;  &quot;access_token&quot;: &quot;eyJhbGciOi...&quot;,&#10;  &quot;refresh_token&quot;: &quot;...&quot;&#10;}"></textarea>
             <div class="row" style="margin-top:10px">
-              <button class="pri" id="wbTokSave">导入账号</button>
+              <button class="btn btn-pri" id="wbTokSave">导入账号</button>
             </div>
             <div class="hint" id="wbTokStatus">✅ 有 refresh_token 时可以自动续期；只有 access_token 时也能录入，但到期后需要重新粘贴。</div>
           </div>
@@ -534,14 +633,60 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="card-head">
+        <h2>扩展功能</h2>
+        <span class="meta">预留位 · 后期实装</span>
+      </div>
+      <div class="soon-grid">
+        <div class="soon-item" onclick="soonToast('定时设置')"><span class="ico">⏰</span><div><div class="t">定时设置</div><div class="d">自定义每日签到时间窗口</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('操作日志')"><span class="ico">📜</span><div><div class="t">操作日志</div><div class="d">签到与配置变更历史</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('批量操作')"><span class="ico">🧰</span><div><div class="t">批量操作</div><div class="d">批量改名 / 删除 / 补签</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('代理设置')"><span class="ico">🛡️</span><div><div class="t">代理设置</div><div class="d">出站代理与指纹配置</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('数据报表')"><span class="ico">📊</span><div><div class="t">数据报表</div><div class="d">周报月报与收益汇总</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('账号分组')"><span class="ico">🗂️</span><div><div class="t">账号分组</div><div class="d">按用途给账号打标签</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('到期自动换号')"><span class="ico">♻️</span><div><div class="t">到期自动换号</div><div class="d">积分包到期前自动切换</div></div><span class="bd">预留</span></div>
+        <div class="soon-item" onclick="soonToast('Webhook 通知')"><span class="ico">🔔</span><div><div class="t">Webhook 通知</div><div class="d">自定义回调推送渠道</div></div><span class="bd">预留</span></div>
+      </div>
     </section>
+
   </div>
+
+  <footer>king78big / workbuddy-checkin-live · UI v3.1</footer>
 
 </div>
 <script>
 var $ = function(s){ return document.querySelector(s); };
 var PWD_KEY = 'signin-admin-pwd';
-var state = { tok:'', tab:'trae', data:{ trae:null, wb:null }, balLast:null };
+var state = { tok:'', tab:'trae', data:{ trae:null, wb:null }, upd:null };
+
+/* ---------- Apple UI：主题切换 & 预留功能提示 ---------- */
+function applyTheme(dark){
+  document.documentElement.setAttribute('data-dark', dark ? '1' : '0');
+  var m = document.querySelector('meta[name="theme-color"]');
+  if(m) m.setAttribute('content', dark ? '#000000' : '#f5f5f7');
+}
+(function(){
+  try{
+    var saved = localStorage.getItem('signin-theme');
+    var dark = saved ? saved === 'dark' : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    applyTheme(dark);
+    var tbtn = document.getElementById('themeBtn');
+    if(tbtn) tbtn.onclick = function(){
+      var cur = document.documentElement.getAttribute('data-dark') === '1';
+      applyTheme(!cur);
+      try{ localStorage.setItem('signin-theme', cur ? 'light' : 'dark'); }catch(e){}
+    };
+  }catch(e){}
+})();
+function soonToast(name){
+  var t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = '「' + name + '」为预留功能，后期实装';
+  document.body.appendChild(t);
+  requestAnimationFrame(function(){ t.classList.add('show'); });
+  setTimeout(function(){ t.classList.remove('show'); setTimeout(function(){ if(t.parentNode) t.parentNode.removeChild(t); }, 350); }, 2200);
+}
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
@@ -557,6 +702,12 @@ function bjHour(){
 }
 
 function tagTrae(a, now){
+  // 封禁 / 限流 / 耗尽必须排在「已签」之前：签到成功不代表账号还能用
+  if(a.banState==='banned') return '<span class="tag t-bad">已封禁</span>';
+  if(banRateActive(a)) return '<span class="tag t-warn">限流</span>';
+  if(a.banState==='exhausted') return '<span class="tag t-bad">额度耗尽</span>';
+  if(a.banState==='restricted') return '<span class="tag t-bad">受限</span>';
+  if(a.banState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.signedToday) return '<span class="tag t-ok">已签</span>';
   if(a.cooldownUntil && a.cooldownUntil > now){
     return '<span class="tag t-warn">限流 ' + Math.ceil((a.cooldownUntil-now)/60000) + ' 分钟</span>';
@@ -564,40 +715,88 @@ function tagTrae(a, now){
   if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.lastState==='pending' && a.ranToday) return '<span class="tag t-warn">待确认</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">签到失败</span>';
+  // 上游已签成功、但本地记录没写进去（KV 写入额度耗尽）。
+  // 这不是签到失败，必须区分，否则用户会反复去点签到。
+  if(a.saved===false && a.signedToday) return '<span class="tag t-warn">已签（未存）</span>';
+  // unknown / 无 banState：探活没给出确定结论，如实显示「未检测」，
+  // 绝不能落到「已签」——那会把限流、风控、探测失败全吞掉，用户看到的是一排绿。
   if(!a.hasKeys) return '<span class="tag t-warn">缺设备密钥</span>';
+  if(!a.banState || a.banState==='unknown') return '<span class="tag t-idle">未检测</span>';
   return '<span class="tag t-idle">今日未签</span>';
 }
+function banAgoText(ms){
+  if(!ms) return '';
+  var diff = Date.now() - Number(ms);
+  if(!(diff >= 0)) return '';
+  var mn = Math.floor(diff/60000);
+  if(mn < 1) return '刚检测';
+  if(mn < 60) return mn + ' 分钟前检测';
+  var h = Math.floor(mn/60);
+  if(h < 24) return h + ' 小时前检测';
+  return Math.floor(h/24) + ' 天前检测';
+}
+function banHintTrae(a){
+  if(banRateActive(a)){
+    if(!a.banResetAt){
+      /* 上游没给时间（Trae 4011 的常态）：不能自己编一个倒计时，
+         但也不能只说「等待解除」——那句话从来不变，用户分不清它是真限流还是页面卡住了。
+         所以把「上游未给时间」和「上次探测时间」一起写出来，它们都是可核实的事实。 */
+      var since = banAgoText(a.banCheckedAt);
+      return '<div class="washint">已限流（上游未给出解除时间）'
+        + (since ? '· ' + since : '') + '</div>';
+    }
+    return '<div class="washint">限流至 ' + banTimeText(a.banResetAt)
+      + '（约 ' + banLeftText(a.banResetAt) + '后解限）</div>';
+  }
+  if(a.banState==='banned') return '<div class="washint">账号存在异常行为，已被限制使用（上游风控）</div>';
+  if(a.banState==='exhausted') return '<div class="washint">积分已耗尽，补额后才能用</div>';
+  if(a.banState==='restricted') return '<div class="washint">上游拒绝该账号请求</div>';
+  if(a.banState==='token_dead') return '<div class="washint">令牌失效，需重新扫码</div>';
+  if(a.banState==='unknown' && a.banMsg) return '<div class="washint">探活未得出结论：' + esc(String(a.banMsg).slice(0,120)) + '</div>';
+  // 状态正常时也要说清「上次什么时候检测的」：否则用户无法区分
+  // 「真的没被限流」和「根本没检测过」，这正是之前漏报被当成正常的土壤。
+  var ago = banAgoText(a.banCheckedAt);
+  if(ago) return '<div class="hint" style="margin:2px 0 0;opacity:.7">' + ago + '</div>';
+  return '';
+}
+
 function msgTrae(a){
   if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
   if(a.lastState==='token_dead') return a.lastMsg || '';
   if(a.lastState==='pending' && a.ranToday) return a.lastMsg || '';
   if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
+  if(a.saved===false && a.signedToday) return '上游已签到，但本地记录未保存（KV 写入额度耗尽）';
   return '';
 }
 
-/* \u9650\u6D41\u5E26\u5230\u671F\u65F6\u95F4\uFF1A\u5230\u70B9\u5C31\u8BE5\u5F53\u5B83\u4E0D\u5B58\u5728\uFF0C\u5426\u5219\u89E3\u9650\u540E\u7EA2\u7AE0\u3001\u6A21\u7CCA\u3001\u9650\u6D41\u6807\u7B7E\u5168\u90FD\u7559\u7740 */
+/* 限流带到期时间：到点就该当它不存在，否则解限后红章、模糊、限流标签全都留着 */
 function banRateActive(a){
   if(!a || a.banState !== 'rate') return false;
   var t = Number(a.banResetAt || 0);
-  /* \u4E0A\u6E38\u5076\u5C14\u4E0D\u7ED9 resetAt\uFF0C\u90A3\u5C31\u6309\u68C0\u6D4B\u65F6\u95F4\u515C\u5E95 6 \u5C0F\u65F6\uFF0C\u514D\u5F97\u6C38\u8FDC\u6302\u7740\u9650\u6D41 */
-  if(!t) t = Number(a.banCheckedAt || 0) + 6*3600e3;
+  /* 只有上游给出的 resetAt 到点才算解除。
+     上游没给时间（Trae 4011 的常态）就一直挂着限流，
+     直到下一次 bancheck 真探通为止。不能用本地 6 小时
+     计时器把红章抹掉——那正是「被限流但页面不显示」的成因。 */
   if(!t) return true;
   return t > Date.now();
 }
 
 function tagWb(a){
-  var intl = a.region === 'intl';
-  var ok = intl ? '已保号' : '已签';
-  var idle = intl ? '今日未保号' : '今日未签';
-  var bad = intl ? '保号失败' : '签到失败';
+  var ok = '已签';
+  var idle = '今日未签';
+  var bad = '签到失败';
   // 封禁必须排在最前面：被封禁的账号签到照样成功，但根本用不了
   if(a.banState==='banned') return '<span class="tag t-bad">已封禁</span>';
   // 限流/额度耗尽也必须在「已签」之前判掉：签到成功不代表还能用
   if(banRateActive(a)) return '<span class="tag t-warn">限流</span>';
   if(a.banState==='exhausted') return '<span class="tag t-bad">额度耗尽</span>';
+  if(a.banState==='restricted') return '<span class="tag t-bad">受限</span>';
+  if(a.banState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.signedToday) return '<span class="tag t-ok">' + ok + '</span>';
   if(a.lastState==='token_dead') return '<span class="tag t-bad">令牌失效</span>';
   if(a.lastState==='error' && a.ranToday) return '<span class="tag t-bad">' + bad + '</span>';
+  // 同 tagTrae：unknown 不能被「今日未签」吞掉，否则探测失败看起来一切正常
+  if(!a.banState || a.banState==='unknown') return '<span class="tag t-idle">未检测</span>';
   return '<span class="tag t-idle">' + idle + '</span>';
 }
 /* 限流/耗尽的红字提示：直接说清楚什么时候解限 */
@@ -620,7 +819,14 @@ function banLeftText(ms){
 }
 function banHintWb(a){
   if(banRateActive(a)){
-    if(!a.banResetAt) return '<div class="washint">已限流，等待解除</div>';
+    if(!a.banResetAt){
+      /* 上游没给时间（Trae 4011 的常态）：不能自己编一个倒计时，
+         但也不能只说「等待解除」——那句话从来不变，用户分不清它是真限流还是页面卡住了。
+         所以把「上游未给时间」和「上次探测时间」一起写出来，它们都是可核实的事实。 */
+      var since = banAgoText(a.banCheckedAt);
+      return '<div class="washint">已限流（上游未给出解除时间）'
+        + (since ? '· ' + since : '') + '</div>';
+    }
     return '<div class="washint">限流至 ' + banTimeText(a.banResetAt)
       + '（约 ' + banLeftText(a.banResetAt) + '后解限）</div>';
   }
@@ -631,7 +837,8 @@ function banHintWb(a){
 
 function msgWb(a){
   if(a.banState==='banned') return '账号存在异常行为，已被限制使用（上游风控）';
-  if(a.signedToday) return a.lastState==='checked' ? (a.lastMsg||'') : '';
+  // already（今日已签）也要把 lastMsg 透出来：里面带着当日实发积分
+  if(a.signedToday && (a.lastState==='checked' || a.lastState==='already')) return a.lastMsg || '';
   if(a.lastState==='token_dead') return a.lastMsg || '';
   if(a.lastState==='error' && a.ranToday) return a.lastMsg || '';
   return '';
@@ -676,6 +883,7 @@ function login(password){
         $('#loginView').hidden = true;
         $('#mainView').hidden = false;
         loadAll();
+        checkUpdate(true);
       });
     })
     .catch(function(e){ setLoginErr(e.message || e); })
@@ -713,11 +921,16 @@ function renderTrae(d){
   box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>本次</th><th>余额</th><th>上次运行</th><th></th></tr></thead><tbody>'
     + d.accounts.map(function(a){
         var m = msgTrae(a);
-        var gain = (a.lastState==='checked' && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
-        return '<tr>'
-          + '<td class="labcell" data-label="备注">' + labCellHtml('trae', a.id, a.label) + '</td>'
+        var gain = (a.signedToday && a.lastCredit!=null) ? '+' + a.lastCredit : '—';
+        var isBanT = a.banState === 'banned';
+        var isRateT = banRateActive(a);
+        var bhT = banHintTrae(a);
+        var stampT = isBanT ? '<span class="banstamp">已封禁</span>'
+          : (isRateT ? '<span class="banstamp warn">已限流</span>' : '');
+        return '<tr' + (isBanT ? ' class="ban"' : (isRateT ? ' class="rate"' : '')) + '>'
+          + '<td class="labcell" data-label="备注">' + labCellHtml('trae', a.id, a.label) + stampT + '</td>'
           + '<td class="st" data-label="状态">' + tagTrae(a, now)
-            + (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '') + '</td>'
+            + (bhT || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
           + '<td class="num" data-label="本次">' + gain + '</td>'
           + '<td class="num" data-label="余额">' + fmt(a.credits) + '</td>'
           + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
@@ -739,11 +952,11 @@ function renderWb(d){
   state.data.wb = d;
   $('#lastRun-wb').textContent = lastRunOf(d.accounts);
   $('#cntWb').textContent = d.accounts.filter(function(a){ return a.signedToday; }).length + '/' + d.accounts.length;
-  var banCnt = d.accounts.filter(function(a){ return a.banState === 'banned'; }).length;
+  /* 已封禁计数改由 renderStat 统一统计（含 Trae） */
   var banBox = $('#statBan');
-  if(banBox){ banBox.hidden = banCnt === 0; $('#banCnt').textContent = banCnt; }
+
   if(!d.accounts.length){ box.innerHTML = '<div class="empty">还没有账号，右侧扫码添加</div>'; return; }
-  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>连签 / 保号</th><th>本期 / 余额</th><th>上次运行</th><th></th></tr></thead><tbody>'
+  box.innerHTML = '<table><thead><tr><th>备注</th><th>状态</th><th>连签 / 保号</th><th>本次</th><th>本期 / 余额</th><th>上次运行</th><th></th></tr></thead><tbody>'
     + d.accounts.map(function(a){
         var m = msgWb(a);
         var intl = a.region === 'intl';
@@ -752,6 +965,12 @@ function renderWb(d){
           : '<span class="rgn" title="国内版 copilot.tencent.com">国内版</span>';
         // 国际版没有连签活动，列意义改为「已保号天数 / 余额」；连签天数取 growth streak days，国内取签到 streak_days
         var c3 = (a.streak==null ? '—' : a.streak + ' 天');
+        // 本次获得：intl 只保号不发积分，国内取 lastCredit（已签也会回填 today_credit）。
+        // 必须锁在「今天确实签过」：否则跨天后 lastCredit 还是昨天的值，
+        // 会把昨天的 +100 伪造成今天的增量。
+        var cGain = !a.signedToday
+          ? '—'
+          : (a.lastCredit == null ? '—' : '+' + fmt(a.lastCredit));
         var c4 = intl
           ? (a.total==null ? '—' : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + '</div>' : ''))
           : fmt(a.total);
@@ -764,13 +983,14 @@ function renderWb(d){
           + '<td class="labcell" data-label="备注">' + labCellHtml('wb', a.id, a.label, rgn) + stampW + '</td>'
           + '<td class="st" data-label="状态">' + tagWb(a)
             + (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + '</div>' : '')) + '</td>'
-          + '<td class="num" data-label="' + (intl ? '保号' : '连签') + '">' + c3 + '</td>'
+          + '<td class="num" data-label="连签">' + c3 + '</td>'
+          + '<td class="num gain" data-label="本次">' + cGain + '</td>'
           + '<td class="num" data-label="' + (intl ? '余额' : '本期') + '">' + c4 + '</td>'
           + '<td class="time" data-label="上次运行">' + (a.lastRun ? esc(a.lastRun.replace('T',' ').slice(5,16)) : '—') + '</td>'
           + '<td class="ops" data-label="操作"><button data-del="wb|' + esc(a.id) + '">删除</button></td>'
           + '</tr>';
       }).join('') + '</tbody></table>'
-    + '<div class="thint">点账号名或右边的铅笔，可以改备注；国际版每天发一句话保活（每日活跃奖励）</div>';
+    + '<div class="thint">点账号名或右边的铅笔，可以改备注；国际版每天签到 +25 积分，并发一句话保号</div>';
   bindDel();
 }
 
@@ -860,6 +1080,29 @@ function renderStat(){
     return a.signedToday === true || (state.today && a.lastOkDate === state.today);
   }).length;
   $('#statAll').textContent = signed + ' / ' + all.length;
+  // 顶部「已封禁」要把两个平台一起算：renderWb 不再独占这个计数
+  var banCntAll = all.filter(function(a){ return a.banState === 'banned'; }).length;
+  var banBoxAll = $('#statBan');
+  if(banBoxAll){
+    banBoxAll.hidden = banCntAll === 0;
+    var bcEl = $('#banCnt');
+    if(bcEl) bcEl.textContent = banCntAll;
+  }
+  // 今日获得：只累加「今天确实签到」的账号，lastCredit 是上次签到快照，
+  // 不锁日期会把昨天的增量反复滚进今天。
+  var gain = 0, hasGain = false;
+  all.forEach(function(a){
+    var st = a.signedToday === true || (state.today && a.lastOkDate === state.today);
+    if(!st) return;
+    if(typeof a.lastCredit !== 'number') return;
+    gain += a.lastCredit; hasGain = true;
+  });
+  var chipG = $('#statGainChip');
+  if(chipG){
+    chipG.hidden = !hasGain;
+    var el = $('#statGain');
+    if(el) el.textContent = '+' + (Math.round(gain*100)/100);
+  }
   scheduleTrend();
 }
 
@@ -870,6 +1113,7 @@ var API_URL = {
   run:   { trae:'/trae/api/run?force=1', wb:'/wb/api/run?force=1' },
   rename:{ trae:'/trae/api/rename', wb:'/wb/api/rename' },
   remove:{ trae:'/trae/api/accounts/remove', wb:'/wb/api/remove' },
+  bancheck:{ trae:'/trae/api/bancheck', wb:'/api/bancheck' },
   name:  { trae:'Trae', wb:'WorkBuddy' }
 };
 
@@ -886,6 +1130,74 @@ function load(p){
 
 function loadAll(){
   return Promise.all([load('trae'), load('wb')]);
+}
+
+/* ---------------- GitHub 更新巡查 / 一键更新 ---------------- */
+
+var UPD_HIDE_KEY = 'upd:hide';
+
+// 拉一次远端状态。失败静默：横幅是附加信息，不能因为它让控制台报错。
+function checkUpdate(silent){
+  return api('/api/update/check')
+    .then(function(d){ renderUpdate(d); return d; })
+    .catch(function(e){ if(!silent) console.warn('update check failed', e); return null; });
+}
+
+function renderUpdate(d){
+  var bar = $('#updBar');
+  if(!bar) return;
+  state.upd = d || null;
+  if(!d || !d.hasUpdate){
+    bar.hidden = true;
+    document.body.classList.remove('has-upd');
+    return;
+  }
+  // 用户点过「本次先不看」就按 blob 记一次，代码再变会重新提示
+  var hiddenKey = localStorage.getItem(UPD_HIDE_KEY) || '';
+  if(hiddenKey && hiddenKey === String(d.remoteBlob || '')){
+    bar.hidden = true;
+    document.body.classList.remove('has-upd');
+    return;
+  }
+  var meta = [];
+  if(d.remoteDate){
+    var t = new Date(d.remoteDate);
+    if(!isNaN(t.getTime())){
+      var p2 = function(n){ return (n<10?'0':'')+n; };
+      meta.push(t.getFullYear() + '-' + p2(t.getMonth()+1) + '-' + p2(t.getDate()) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()));
+    }
+  }
+  if(d.remoteMsg) meta.push(d.remoteMsg);
+  $('#updMeta').textContent = meta.join(' · ');
+  if(d.remoteUrl) $('#updLink').href = d.remoteUrl;
+  bar.hidden = false;
+  document.body.classList.add('has-upd');
+}
+
+function bindUpdateUI(){
+  var pull = $('#updPull'), close = $('#updClose');
+  if(close) close.addEventListener('click', function(){
+    var d = state.upd || {};
+    localStorage.setItem(UPD_HIDE_KEY, String(d.remoteBlob || '1'));
+    renderUpdate(null);
+  });
+  if(!pull) return;
+  pull.addEventListener('click', function(){
+    var old = pull.textContent;
+    pull.disabled = true;
+    pull.textContent = '更新中…';
+    api('/api/update/pull', { method:'POST', body:'{}' })
+      .then(function(d){
+        if(!d || !d.ok) throw new Error((d && d.error) || '更新失败');
+        pull.textContent = '已更新，刷新中…';
+        setTimeout(function(){ location.reload(); }, 900);
+      })
+      .catch(function(e){
+        pull.disabled = false;
+        pull.textContent = old;
+        alert('一键更新失败：' + (e && e.message || e) + '\n可以到 GitHub 仓库手动拉取最新 worker.js 后重新部署。');
+      });
+  });
 }
 
 function runOne(p){
@@ -916,6 +1228,8 @@ function runAll(){
         if(r.error){ lines.push(API_URL.name[k] + ': ' + r.error); return; }
         (r.results || []).forEach(function(x){
           if(x.state==='error' || x.state==='token_dead') lines.push(x.label + ': ' + x.msg);
+          // 上游签到成功但本地没存下来：必须告知，否则刷新后记录会「消失」。
+          else if(x.saved===false) lines.push(x.label + ': 已签到，但本地记录未保存（KV 写入额度耗尽，明天自动恢复）');
         });
       });
       if(lines.length){
@@ -934,34 +1248,34 @@ var ACC_COLORS = ['#2fd07e','#5b9cff','#f5a623','#e05c8a','#9a6bff','#21c0d0','#
 var trendTimer = null;
 
 function trendSparkBal(vals){
-  // \u70B9\u7684\u6A2A\u5750\u6807\u6309\u5B83\u5728\u5386\u53F2\u91CC\u7684\u771F\u5B9E\u4F4D\u7F6E\u7B97\uFF0C\u800C\u4E0D\u662F\u201C\u753B\u7684\u7B2C\u51E0\u4E2A\u70B9\u201D\u3002
-  // \u5426\u5219\u65B0\u589E\u8D26\u53F7\uFF08\u524D\u51E0\u5929\u6CA1\u6570\u636E\uFF09\u66F2\u7EBF\u4F1A\u4ECE\u6700\u5DE6\u8FB9\u753B\u8D77\uFF0C
-  // \u548C\u6A2A\u8F74\u65E5\u671F\u5BF9\u4E0D\u4E0A\uFF0C\u51E0\u5F20\u5361\u4E5F\u65E0\u6CD5\u6A2A\u5411\u6BD4\u8F83\u3002
+  // 点的横坐标按它在历史里的真实位置算，而不是“画的第几个点”。
+  // 否则新增账号（前几天没数据）曲线会从最左边画起，
+  // 和横轴日期对不上，几张卡也无法横向比较。
   var pts = [], carry = null, n = vals.length;
   for(var i = 0; i < n; i++){
     var v = vals[i];
     v = (v === null || v === undefined) ? null : Number(v);
     if(v !== null && isFinite(v)){ carry = v; }
     else if(carry !== null){ v = carry; }
-    else { continue; }   // \u8FD8\u6CA1\u6709\u4EFB\u4F55\u6570\u636E\uFF1A\u8FD9\u4E2A\u65E5\u671F\u5C31\u7559\u7A7A\uFF0C\u4F46\u4E0D\u538B\u7F29\u524D\u9762\u7684\u4F4D\u7F6E
+    else { continue; }   // 还没有任何数据：这个日期就留空，但不压缩前面的位置
     pts.push({ i: i, v: v });
   }
   if(!pts.length) return '';
   var W = 260, H = 50, PAD = 4;
-  // \u6A2A\u5750\u6807\u94FA\u6EE1\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u6570\u636E\u533A\u95F4\uFF08pts[0] \u5230 pts[\u672B] \uFF09\uFF0C
-  // \u800C\u4E0D\u662F\u7528\u5168\u5386\u53F2\u957F\u5EA6\u3002\u5426\u5219\u65B0\u8D26\u53F7\uFF0811 \u5929\u91CC\u53EA\u6709 2 \u5929\u6570\u636E\uFF09
-  // \u4F1A\u88AB\u538B\u5728\u6700\u53F3\u8FB9 10% \u7684\u5BBD\u5EA6\u91CC\uFF0C\u770B\u8D77\u6765\u5C31\u662F\u4E00\u6761\u7EC6\u7EBF\uFF0C\u8D77\u4E0D\u5230\u4EFB\u4F55\u4F5C\u7528\u3002
-  // \u6A2A\u8F74\u6807\u7B7E\u540C\u6B65\u6539\u6210\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u8D77\u6B62\u65E5\u671F\uFF0C\u4E0D\u4F5C\u5047\u3002
+  // 横坐标铺满该账号自己的数据区间（pts[0] 到 pts[末] ），
+  // 而不是用全历史长度。否则新账号（11 天里只有 2 天数据）
+  // 会被压在最右边 10% 的宽度里，看起来就是一条细线，起不到任何作用。
+  // 横轴标签同步改成该账号自己的起止日期，不作假。
   var i0 = pts[0].i, i1 = pts[pts.length - 1].i, span = i1 - i0;
   function xAt(i){ return span <= 0 ? W / 2 : ((i - i0) / span) * W; }
-  // \u56FE\u5F62\u7528 preserveAspectRatio="none" \u6A2A\u5411\u62C9\u6EE1\uFF0C\u6240\u4EE5 <circle> \u4F1A\u88AB\u62C9\u6210\u692D\u5706\u3002
-  // \u6539\u7528\u96F6\u957F\u5EA6\u7EBF\u6BB5 + round \u7AEF\u5E3D\uFF0C\u5E76\u52A0 vector-effect="non-scaling-stroke"\uFF0C
-  // \u5F84\u5411\u5C3A\u5BF8\u6309\u5C4F\u5E55\u50CF\u7D20\u8BA1\u7B97\uFF0C\u56E0\u6B64\u59CB\u7EC8\u662F\u6B63\u5706\u3002
+  // 图形用 preserveAspectRatio="none" 横向拉满，所以 <circle> 会被拉成椭圆。
+  // 改用零长度线段 + round 端帽，并加 vector-effect="non-scaling-stroke"，
+  // 径向尺寸按屏幕像素计算，因此始终是正圆。
   function dot(cx, cy, r){
     return '<line x1="' + cx + '" y1="' + cy + '" x2="' + (Number(cx) + 0.01).toFixed(2) + '" y2="' + cy + '"'
       + ' stroke="currentColor" stroke-width="' + (r * 2) + '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>';
   }
-  // \u5355\u70B9\uFF1A\u4EC5\u753B\u4E00\u4E2A\u8D77\u59CB\u70B9\uFF0C\u63D0\u793A\u4ECE\u4ECA\u5929\u5F00\u59CB\u8BB0\u5F55
+  // 单点：仅画一个起始点，提示从今天开始记录
   if(pts.length === 1){
     var cx = xAt(pts[0].i).toFixed(1), cy = (H / 2).toFixed(1);
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true">'
@@ -992,12 +1306,15 @@ function trendSparkBal(vals){
 function renderTrend(d){
   var grid = $('#trendGrid');
   if(!grid) return;
+  // 记住最近一次趋势数据：余额每 60 秒刷新时要用它重画一次大数字，
+  // 否则「各账号剩余积分」已经变了，趋势卡还挂在旧值上。
+  state.trendLast = d || null;
   var series = (d && d.series) || {};
   var today = (d && d.today) || '';
-  // \u6BCF\u4E2A\u8D26\u53F7\u4E00\u5F20\u5361\uFF1A\u66F2\u7EBF\u753B\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u5269\u4F59\u79EF\u5206\u3002
-  // \u8D26\u53F7\u5217\u8868\u4EE5\u5B9E\u65F6\u5217\u8868\u4E3A\u51C6\uFF08\u521A\u6DFB\u52A0\u7684\u8D26\u53F7\u5386\u53F2\u91CC\u8FD8\u6CA1\u6709\uFF09\uFF1B
-  // \u5386\u53F2 accs \u4ECE 2026-12-03 \u8D77\u624D\u5199\u5165\uFF0C\u6240\u4EE5\u8001\u8D26\u53F7\u524D\u51E0\u5929\u8FD8\u662F\u7A7A\u7684\u3002
-  // \u8FD9\u79CD\u60C5\u51B5\u4E0D\u9020\u5047\u6570\u636E\uFF1A\u6709\u51E0\u4E2A\u70B9\u753B\u51E0\u4E2A\u70B9\uFF0C\u5B57\u5E55\u5982\u5B9E\u8BF4\u660E\u3002
+  // 每个账号一张卡：曲线画该账号自己的剩余积分。
+  // 账号列表以实时列表为准（刚添加的账号历史里还没有）；
+  // 历史 accs 从 2026-12-03 起才写入，所以老账号前几天还是空的。
+  // 这种情况不造假数据：有几个点画几个点，字幕如实说明。
   var html = '';
   var ci = 0;
   var maxDays = 0;
@@ -1010,7 +1327,7 @@ function renderTrend(d){
     // 这时回退历史会把已删账号复活成趋势卡，必须什么都不画。
     var loaded = !!(dataAcc[k] && Array.isArray(dataAcc[k].accounts));
     if(!loaded){
-      // \u5B9E\u65F6\u5217\u8868\u8FD8\u6CA1\u56DE\u6765\u65F6\uFF0C\u9000\u56DE\u7528\u5386\u53F2\u91CC\u51FA\u73B0\u8FC7\u7684\u8D26\u53F7\uFF0C\u514D\u5F97\u5361\u7247\u7A7A\u4E00\u7247
+      // 实时列表还没回来时，退回用历史里出现过的账号，免得卡片空一片
       var seenIds = {};
       for(var i2 = 0; i2 < log.length; i2++){
         var l2 = (log[i2] && log[i2].accs && log[i2].accs.length) ? log[i2].accs : [];
@@ -1025,12 +1342,17 @@ function renderTrend(d){
     if(!accs.length) return;
     accs.forEach(function(a){
       var id = String(a.id || '');
-      var cur = (k === 'trae' ? a.credits : a.total);
+      // 大数字必须和上面「各账号剩余积分」用同一个数据源（实时余额行 state.balRows）。
+      // 只读 state.data 里的 credits/total 会拿到旧快照：那张表是「上次签到/上次刷新」留下的，
+      // 余额区每 60 秒刷新，趋势卡却永远停在登录那一刻，于是同一屏出现两个不一样的数字。
+      var liveRow = (state.balRows && state.balRows[k]) ? state.balRows[k][id] : null;
+      var cur = (liveRow && typeof liveRow.remain === 'number') ? liveRow.remain
+        : (k === 'trae' ? a.credits : a.total);
       if(cur === void 0) cur = null;
-      // \u6309\u8D26\u53F7 id \u4ECE\u6BCF\u5929\u7684 accs \u91CC\u53D6\u81EA\u5DF1\u7684\u4F59\u989D
+      // 按账号 id 从每天的 accs 里取自己的余额
       var own = [];
       var hit = 0;
-      // \u8BB0\u4E0B\u4ECA\u5929\u5728 log \u91CC\u7684\u4F4D\u7F6E\uFF08\u4E0D\u5047\u8BBE\u5B83\u5728\u672B\u5C3E\uFF0C\u5386\u53F2\u4E07\u4E00\u4E71\u5E8F\u4E5F\u80FD\u5BF9\u5F97\u4E0A\uFF09
+      // 记下今天在 log 里的位置（不假设它在末尾，历史万一乱序也能对得上）
       var todayIdx = -1;
       for(var i = 0; i < log.length; i++){
         var e = log[i];
@@ -1044,40 +1366,40 @@ function renderTrend(d){
         if(m && typeof m.bal === 'number'){ own.push(m.bal); hit++; }
         else own.push(null);
       }
-      // \u4ECA\u5929\u7684\u5FEB\u7167\u5DF2\u7ECF\u5728\u91CC\u9762\u4E86\uFF0C\u5C31\u7528\u5B9E\u65F6\u4F59\u989D\u66FF\u6362\u90A3\u4E00\u70B9\uFF08\u66F4\u65B0\uFF09\uFF0C
-      // \u4E0D\u80FD\u518D push \u4E00\u4E2A \u2014\u2014 \u5426\u5219\u540C\u4E00\u5929\u4F1A\u51FA\u73B0\u4E24\u4E2A\u70B9\uFF0C\u753B\u51FA\u6765\u7684\u201C\u8D77\u4F0F\u201D\u662F\u5047\u7684\u3002
+      // 今天的快照已经在里面了，就用实时余额替换那一点（更新），
+      // 不能再 push 一个 —— 否则同一天会出现两个点，画出来的“起伏”是假的。
       if(cur !== null){
         if(todayIdx >= 0 && todayIdx < own.length){ own[todayIdx] = cur; }
         else { own.push(cur); }
       }
-      // \u6309\u8D26\u53F7\u7684\u5386\u53F2\u4ECE 2026-12-03 \u624D\u5F00\u59CB\u8BB0\u5F55\uFF0C\u524D\u51E0\u5929\u53EA\u6709 1 \u4E2A\u70B9\u3002
-      // \u4E0D\u62FF\u5E73\u53F0\u5408\u8BA1\u51D1\u6570\uFF08\u90A3\u6837\u6BCF\u5F20\u5361\u90FD\u957F\u4E00\u6837\uFF0C\u770B\u7740\u50CF\u91CD\u590D\u7684\u5047\u56FE\uFF09\uFF0C
-      // \u6709\u51E0\u4E2A\u70B9\u753B\u51E0\u4E2A\u70B9\uFF0C\u5B57\u5E55\u5982\u5B9E\u8BF4\u660E\u3002
+      // 按账号的历史从 2026-12-03 才开始记录，前几天只有 1 个点。
+      // 不拿平台合计凑数（那样每张卡都长一样，看着像重复的假图），
+      // 有几个点画几个点，字幕如实说明。
       var vals = own;
       var sub;
       if(hit >= 2){
-        // \u5B57\u5E55\u91CC\u7684\u5929\u6570\u7528\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u771F\u5B9E\u70B9\u6570\uFF0C\u4E0D\u80FD\u62FF\u5168\u5386\u53F2\u957F\u5EA6\uFF08\u65B0\u8D26\u53F7\u53EA\u6709 2 \u5929\u5374\u5199\u201C\u8FD1 7 \u5929\u201D\u5C31\u662F\u5047\u7684\uFF09
-        // \u4F46\u4E5F\u4E0D\u80FD\u4E00\u5F8B\u5199\u201C\u771F\u5B9E\u8D77\u4F0F\u201D\uFF1A\u4F59\u989D\u6CA1\u53D8\u5316\u65F6\u66F2\u7EBF\u662F\u5E73\u7684\uFF0C
-        // \u8BF4\u201C\u8D77\u4F0F\u201D\u5C31\u662F\u628A\u5E73\u7EBF\u8BF4\u6210\u6CE2\u52A8\uFF0C\u770B\u56FE\u7684\u4EBA\u4F1A\u4EE5\u4E3A\u6570\u636E\u51FA\u4E86\u95EE\u9898\u3002
+        // 字幕里的天数用该账号自己的真实点数，不能拿全历史长度（新账号只有 2 天却写“近 7 天”就是假的）
+        // 但也不能一律写“真实起伏”：余额没变化时曲线是平的，
+        // 说“起伏”就是把平线说成波动，看图的人会以为数据出了问题。
         var changed = false;
         for(var i4 = 1; i4 < own.length; i4++){
           var pv = own[i4], qv = own[i4 - 1];
           if(pv === null || pv === void 0 || qv === null || qv === void 0) continue;
           if(Math.abs(Number(pv) - Number(qv)) >= 0.05){ changed = true; break; }
         }
-        sub = changed ? ('\u8FD1 ' + hit + ' \u5929\u771F\u5B9E\u8D77\u4F0F') : ('\u8FD1 ' + hit + ' \u5929 \xB7 \u4F59\u989D\u672A\u53D8');
+        sub = changed ? ('近 ' + hit + ' 天真实起伏') : ('近 ' + hit + ' 天 · 余额未变');
       } else if(hit === 1){
-        sub = '\u4ECE\u4ECA\u5929\u8D77\u8BB0\u5F55 \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u7D2F\u79EF';
+        sub = '从今天起记录 · 每日签到后自动累积';
       } else {
-        sub = '\u6570\u636E\u7D2F\u79EF\u4E2D \xB7 \u6BCF\u65E5\u7B7E\u5230\u540E\u81EA\u52A8\u8BB0\u5F55';
+        sub = '数据累积中 · 每日签到后自动记录';
       }
       var lastBal = null;
       for(var q = vals.length - 1; q >= 0; q--){ if(vals[q] !== null && vals[q] !== void 0){ lastBal = vals[q]; break; } }
-      // \u5927\u6570\u5B57\u59CB\u7EC8\u7528\u8D26\u53F7\u81EA\u5DF1\u7684\u5B9E\u65F6\u4F59\u989D\uFF0C\u4E0D\u8DDF\u7740\u66F2\u7EBF\u8DD1
+      // 大数字始终用账号自己的实时余额，不跟着曲线跑
       var big = (cur !== null) ? cur : lastBal;
       var color = ACC_COLORS[ci++ % ACC_COLORS.length];
-      // \u6A2A\u8F74\u6807\u7B7E\u7528\u8BE5\u8D26\u53F7\u81EA\u5DF1\u7684\u8D77\u6B62\u65E5\u671F\uFF08\u4E0E\u66F2\u7EBF\u94FA\u6EE1\u7684\u533A\u95F4\u4E00\u81F4\uFF09\uFF0C
-      // \u4E0D\u80FD\u7528 log[0].d\uFF1A\u90A3\u662F\u5E73\u53F0\u6700\u65E9\u7684\u4E00\u5929\uFF0C\u8BE5\u8D26\u53F7\u5148\u524D\u6839\u672C\u6CA1\u6570\u636E\u3002
+      // 横轴标签用该账号自己的起止日期（与曲线铺满的区间一致），
+      // 不能用 log[0].d：那是平台最早的一天，该账号先前根本没数据。
       var firstD = '', lastD = today ? today.slice(5) : '';
       for(var i3 = 0; i3 < own.length; i3++){
         if(own[i3] !== null && own[i3] !== void 0){
@@ -1087,14 +1409,14 @@ function renderTrend(d){
       }
       html += '<div class="tcell acc" style="color:' + color + '">'
         + '<div class="th"><span class="tpf">' + (TREND_LABEL[k] || k) + '</span><span class="tname">' + esc(a.label || a.id || '') + '</span></div>'
-        + '<div class="tv">' + (big == null ? '\u2014' : esc(balNum(big))) + '<span class="u">\u5269\u4F59\u79EF\u5206</span></div>'
+        + '<div class="tv">' + (big == null ? '—' : esc(balNum(big))) + '<span class="u">剩余积分</span></div>'
         + '<div class="tsub">' + sub + '</div>'
         + trendSparkBal(vals)
         + '<div class="taxis"><span>' + firstD + '</span><span>' + lastD + '</span></div>'
         + '</div>';
     });
   });
-  if(!html) html = '<div class="tempty">\u6682\u65E0\u8D26\u53F7\uFF1A\u5148\u5728\u4E24\u4E2A\u5E73\u53F0\u6DFB\u52A0\u8D26\u53F7</div>';
+  if(!html) html = '<div class="tempty">暂无账号：先在两个平台添加账号</div>';
   grid.innerHTML = html;
   if($('#trendMeta')){
     var n = maxDays || Math.max.apply(null, ['trae','wb'].map(function(k){ return (series[k] || []).length; }));
@@ -1102,45 +1424,99 @@ function renderTrend(d){
     var tail = '';
     if(nt && nt.ts){
       var hh = new Date(nt.ts).toTimeString().slice(0,5);
-      tail = ' \xB7 \u901A\u77E5 ' + hh + (nt.skipped ? ' \u8DF3\u8FC7' : (nt.ok ? ' \u5DF2\u53D1' : ' \u5931\u8D25'));
+      tail = ' · 通知 ' + hh + (nt.skipped ? ' 跳过' : (nt.ok ? ' 已发' : ' 失败'));
     }
-    $('#trendMeta').textContent = '\u8FD1 ' + n + ' \u5929 \xB7 ' + (today ? today.slice(5) : '') + tail;
+    $('#trendMeta').textContent = '近 ' + n + ' 天 · ' + (today ? today.slice(5) : '') + tail;
   }
 }
 
 var BAL_NAME = { trae:'Trae', wb:'WorkBuddy' };
 
-function balNum(v){
-  // 非数字不能原样透传：接口一旦返回字符串，
-  // 就会把 HTML 注入带进页面（账号名走了 esc，余额没走）。
-  if(typeof v !== 'number' || !isFinite(v)) return '';
-  var r = Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
-  return (r === 0 ? 0 : r);
+// 页面侧的剩余时间格式化。
+// worker 侧也有一份 fmtLeft（通知文本用），但那个在模块作用域，
+// 这里是浏览器里执行的脚本，必须自己定义一份。两边行为必须一致。
+/* ---------------- 剩余时间：必须从绝对到期时间戳实时算 ----------------
+ * 服务端返回的 days 是「算那一刻」的静态快照，还被舍入到 2 位小数（±7 分钟误差）。
+ * 页面挂着不动时它永远不会走：03:28 打开看到「剩余 14 天 3 小时」，05:00 还是这句。
+ * 所以只要行/包带着到期时间戳（expireAt / exp），就用它和 Date.now() 现算；
+ * 只有拿不到时间戳时才退回服务端的 days。 */
+function expMs(exp){
+  var n = Number(exp);
+  if(!n || !isFinite(n)) return 0;
+  // 上游有的给秒、有的给毫秒：1e12 是分界（2001-09 之后的毫秒值都大于它）
+  return n > 1e12 ? n : n * 1e3;
 }
 
-function balDate(r){
-  if(!r.expireAt) return '';
-  if(typeof r.expireAt === 'number'){
-    var d = new Date(r.expireAt);
-    var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
-    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
-  }
-  return String(r.expireAt).slice(0, 16);
+// 剩余毫秒 → 真实可读文案。向下取整到分钟：剩余时间宁少报不多报。
+function fmtLeftMs(ms){
+  if(typeof ms !== 'number' || !isFinite(ms)) return '';
+  if(ms <= 0) return '已过期';
+  var totalMin = Math.floor(ms / 60000);
+  var d = Math.floor(totalMin / 1440);
+  var h = Math.floor((totalMin % 1440) / 60);
+  var m = totalMin % 60;
+  if(d > 365) return '长期';
+  if(d >= 1) return h ? (d + ' 天 ' + h + ' 小时') : (d + ' 天');
+  if(h >= 1) return m ? (h + ' 小时 ' + m + ' 分') : (h + ' 小时');
+  if(m >= 1) return m + ' 分钟';
+  return '即将到期';
 }
 
-// 真实剩余时间文案：天+小时 / 小时+分 / 分钟。
-// 后端 days 已改为带小数的真实天数（不再 ceil），这里必须拆出小时和分钟，
-// 否则会显示成「剩 14.37 天」这种没法用的数字。
-function balLastDate(r){
-  var v = r && r.lastExpireAt;
-  if(!v) return '';
-  if(typeof v === 'number'){
-    var d = new Date(v);
-    var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
-    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
-  }
-  return String(v).slice(0, 16);
+// 某个到期时刻的实时剩余文案；拿不到时间戳返回空串
+function leftOf(exp){
+  var t = expMs(exp);
+  if(!t) return '';
+  return fmtLeftMs(t - Date.now());
 }
+
+// 账号行的实时剩余文案；返回 null 表示没有到期时间戳，交给上层兜底
+// 毫秒 -> 真实剩余时间（紧凑写法）。行内只放一个数，精确日期放展开区与 title。
+function shortDays(ms){
+  // 行内只放一个数，但必须是真实剩余时间：
+  // 旧版用 Math.floor(ms / 864e5) 截成整天，30.52 天只显示「30 天」，
+  // 十几个小时被丢掉——用户看到的就是一个偏小的假数。
+  // 现在下到分钟，并用不带空格的紧凑写法（「30天12时」），
+  // 否则「30 天 12 小时」会把 64px 的余额列撑破。
+  if(typeof ms !== 'number' || !isFinite(ms)) return '';
+  if(ms <= 0) return '已过期';
+  var totalMin = Math.floor(ms / 60000);
+  var d = Math.floor(totalMin / 1440);
+  var h = Math.floor((totalMin % 1440) / 60);
+  var m = totalMin % 60;
+  if(d >= 1) return h ? (d + '天' + h + '时') : (d + '天');
+  if(h >= 1) return m ? (h + '时' + m + '分') : (h + '时');
+  if(m >= 1) return m + '分钟';
+  return '即将到期';
+}
+
+// 两个到期时刻 -> 紧凑区间文案（左=开始掉分，右=彻底归零）
+function compactSpan(earlyMs, lateMs){
+  // 两边都走同一个真实剩余时间格式，避免一边带小时一边不带。
+  var eTxt = shortDays(earlyMs);
+  var lTxt = shortDays(lateMs);
+  if(!lTxt || eTxt === lTxt) return eTxt;
+  return eTxt + '→' + lTxt;
+}
+
+function liveExpText(r){
+  var t = expMs(r && r.expireAt);
+  var lt = expMs(r && r.lastExpireAt);
+  // 主行给的是「全部积分彻底归零的时间」= 一年内最晚一批还有余额的包到期时刻。
+  // v3.0.9 之前这里错用了最早一批（expireAt），于是一个 30 天后才用完的账号
+  // 会被写成「剩 17 天」，看上去像积分马上要全没。lastExpireAt 才是真实可用时间。
+  var main = lt || t;
+  if(!main) return null;
+  var ms = main - Date.now();
+  var days = ms / 864e5;
+  if(days <= 0) return ['已过期', ' bad'];
+  if(days > 365) return ['长期', ''];
+  var tier = '';
+  if(days <= 3) tier = ' bad';
+  else if(days <= 15) tier = ' warn';
+  // 行内只放一个数；「最早 X · 最晚 Y」和每包明细都在展开区（balExpText 的调用方渲染）
+  return [shortDays(ms), tier];
+}
+
 function fmtLeft(days){
   if(typeof days !== 'number' || !isFinite(days)) return '';
   if(days <= 0) return '已过期';
@@ -1155,31 +1531,55 @@ function fmtLeft(days){
   return '即将到期';
 }
 
-// 毫秒 -> 单一「N 天」文案。行内只放一个数，详情放展开区。
-function shortDays(ms){
-  if(typeof ms !== 'number' || !isFinite(ms)) return '';
-  var d = Math.floor(ms / 864e5);
-  if(d >= 1) return d + ' 天';
-  return fmtLeft(ms / 864e5);
+function balNum(v){
+  // 非数字不能原样透传：接口一旦返回字符串，
+  // 就会把 HTML 注入带进页面（账号名走了 esc，余额没走）。
+  if(typeof v !== 'number' || !isFinite(v)) return '';
+  var r = Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : Math.round(v * 10) / 10;
+  return (r === 0 ? 0 : r);
 }
 
-// 天数(小数) -> 单一「N 天」文案，演示页用 days 而不是时间戳。
-function shortDaysFromDays(days){
-  if(typeof days !== 'number' || !isFinite(days)) return '';
-  var d = Math.floor(days);
-  if(d >= 1) return d + ' 天';
-  return fmtLeft(days);
+function balDate(r){
+  if(!r.expireAt) return '';
+  if(typeof r.expireAt === 'number'){
+
+    // 到期时间要带时分：只给日期时，用户很难判断「今天到期」到底是今天几点，
+    // 而真正影响可用性的就是那个时分。
+    return bjDateTime(r.expireAt);
+  }
+  return String(r.expireAt).slice(0, 16);
 }
+
+// 主显示的「剩余 N 天」= 一年内最晚一批还有余额的包到期（= 全部积分彻底归零的时间）；
+// 最早一批单独存在 expireAt，展开区与悬浮里给出「最早 / 最晚」，否则用户会以为一个月后到期的余额下周就没了。
+function balLastDate(r){
+  var v = r && r.lastExpireAt;
+  if(!v) return '';
+  if(typeof v === 'number'){
+    return bjDateTime(v);
+  }
+  return String(v).slice(0, 16);
+}
+
+// 一个账号的积分往往分几批到期：主行只写一个「彻底归零」的天数（一眼能看懂），
+// 「最早一批什么时候开始掉分」放展开区，两头都不骗人。
+// 时间必须是真实剩余（天+小时），不能再取整成整天：
+// 原来 Math.ceil 把 14.37 天说成「剩 15 天」，用户按 15 天排计划，第 15 天一早积分就没了。
 function balExpText(r){
+  // 有绝对到期时刻就以「现在」为准，服务端的 days 只做兜底
+  var live = liveExpText(r);
+  if(live) return live;
   var d = (typeof r.days === 'number' && isFinite(r.days)) ? r.days : null;
   var ld = (typeof r.lastDays === 'number' && isFinite(r.lastDays)) ? r.lastDays : null;
-  // 主行 = 全部积分彻底归零的时间（最晚一批），不是最早那批。
-  // 写成「最早一批」会让一个 30 天后才用完的账号显示成「剩 17 天」，用户以为积分要全没。
+  // 兜底也走「彻底归零」口径：有 lastDays 就用 lastDays 当主文案，
+  // 否则老数据会把「最早一批」当成全部积分到期，和线上实时值对不上。
   var main = (ld !== null) ? ld : d;
   if(main !== null && main <= 0) return ['已过期', ' bad'];
   if(main !== null && main > 365) return ['长期', ''];
-  var txt = shortDaysFromDays(main);
-  var tier = (main !== null && main <= 3) ? ' bad' : ((main !== null && main <= 15) ? ' warn' : '');
+  var tier = '';
+  if(main !== null && main <= 3) tier = ' bad';
+  else if(main !== null && main <= 15) tier = ' warn';
+  var txt = main !== null ? shortDays(main * 864e5) : '';
   if(txt) return [txt, tier];
   if(r.expireAt) return [String(r.expireAt).slice(5,10) + ' 到期', ''];
   return ['—', ''];
@@ -1197,20 +1597,46 @@ function aliveIds(k){
 
 function balToggle(el){
   var det = el && el.nextElementSibling;
-  if(det && det.className === 'bal-det') det.hidden = !det.hidden;
+  if(det && det.className === 'bal-det'){
+    det.hidden = !det.hidden;
+    // 记下展开状态：定时重算剩余时间会重建 innerHTML，不能把用户展开的明细收起来
+    var k = (el && el.dataset && el.dataset.k) || '';
+    if(k){
+      state.balOpen = state.balOpen || {};
+      if(det.hidden) delete state.balOpen[k]; else state.balOpen[k] = 1;
+    }
+  }
 }
+
 
 /* ---------------- 绉垎鍒版湡鎻愰啋锛堟寜鍖呭垪鍑猴級 ---------------- */
 var EXPIRY_DAYS_UI = 15;
 var EXPIRY_URGENT_DAYS = 3;
 var EXPIRY_SOON_DAYS = 15;
 
+// 到期时刻是绝对值，展示必须固定按 UTC+8，不能跟着客户端时区漂。
+// 原来用 getHours()/getDate()：浏览器在 UTC 时所有到期时间都会早 8 小时。
+function bjParts(ms){
+  var d = new Date(Number(ms) + 8 * 36e5);
+  var p2 = function(n){ return (n < 10 ? '0' : '') + n; };
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(),
+    hh: d.getUTCHours(), mm: d.getUTCMinutes(), p2: p2 };
+}
+function bjDateTime(ms){
+  var t = bjParts(ms);
+  return t.y + '-' + t.p2(t.m) + '-' + t.p2(t.d) + ' ' + t.p2(t.hh) + ':' + t.p2(t.mm);
+}
+function bjTime(ms){
+  var t = bjParts(ms);
+  return t.p2(t.hh) + ':' + t.p2(t.mm);
+}
+
 function fmtMdLocal(ts){
   if(!ts) return "";
-  var ms = (typeof ts === "number" && ts < 1e12) ? ts * 1000 : ts;
-  var d = new Date(ms);
-  if(isNaN(d.getTime())) return "";
-  return (d.getMonth() + 1) + "月" + d.getDate() + "日";
+  var ms = expMs(ts);
+  if(!ms) return "";
+  var t = bjParts(ms);
+  return t.m + "月" + t.d + "日";
 }
 
 function renderExpiry(d){
@@ -1230,13 +1656,17 @@ function renderExpiry(d){
          && typeof r.days === 'number'){
         list = [{ name: String(r.note || 'credits'), left: r.remain, days: r.days, exp: r.expireAt }];
       }
+      // 拿不到 packs 但有绝对到期时刻的账号：同样按实时值判断
+      if(!list.length && expMs(r.expireAt) && typeof r.remain === 'number' && r.remain > 0){
+        list = [{ name: String(r.note || 'credits'), left: r.remain, days: null, exp: r.expireAt }];
+      }
       list.forEach(function(pk){
         if(!pk) return;
         var left = Number(pk.left);
-        // 有绝对到期时刻就现算：静态 days 会随页面停留而过期
-        var days = (typeof pk.exp === 'number' && isFinite(pk.exp))
-          ? (pk.exp - Date.now()) / 864e5
-          : (typeof pk.days === 'number' ? pk.days : null);
+        // 有绝对到期时刻就以「现在」为准：快照里的 days 会过期，也会因 2 位小数舍入而失真
+        var e = pk.exp || r.expireAt;
+        var ems = expMs(e);
+        var days = ems ? (ems - Date.now()) / 864e5 : (typeof pk.days === 'number' ? pk.days : null);
         if(!(left > 0)) return;
         if(days === null || days > EXPIRY_DAYS_UI) return;
         packs.push({
@@ -1278,20 +1708,27 @@ function renderExpiry(d){
   h += '<div class="exp-lines">';
   packs.slice(0, 14).forEach(function(x){
     var tier = "t-gray", whenTxt = "";
+    // 有绝对到期时刻就按毫秒现算：绕回「天数」再格式化会因浮点往返差一分钟。
+    var xms = expMs(x.exp);
+    if(xms) x.days = (xms - Date.now()) / 864e5;
+    // 两条路都走同一个紧凑格式：没有绝对时间戳时，x.days 是带小数的真实天数
+    var leftTxt = xms ? shortDays(xms - Date.now()) : shortDays(x.days * 864e5);
+    // days 现在是带小数的真实天数，分档必须用阈值判断，
+    // 不能再用 x.days === 0（小数天永远碰不到 0），否则「今天到期」永远不会出现。
     if(x.days <= 0){
       tier = "t-red";
       whenTxt = "已过期";
     } else if(x.days < 1){
       tier = "t-red";
-      whenTxt = shortDaysFromDays(x.days) + "后到期";
+      whenTxt = leftTxt + "后到期";
     } else if(x.days <= EXPIRY_URGENT_DAYS){
       tier = "t-red";
-      whenTxt = shortDaysFromDays(x.days) + "后到期";
+      whenTxt = leftTxt + "后到期";
     } else if(x.days <= EXPIRY_SOON_DAYS){
       tier = "t-orange";
-      whenTxt = shortDaysFromDays(x.days) + "后到期";
+      whenTxt = leftTxt + "后到期";
     } else {
-      whenTxt = shortDaysFromDays(x.days) + "后到期";
+      whenTxt = leftTxt + "后到期";
     }
     var ds = fmtMdLocal(x.exp);
     h += '<div class="exp-pk ' + tier + '">';
@@ -1314,8 +1751,14 @@ function renderBal(d){
   var top = $('#balTop'), list = $('#balList');
   if(!top || !list) return;
   var pf = (d && d.platforms) || {};
-  // 存一份最新快照：定时器按绝对时间戳重算文案，不重新请求
-  state.balLast = d || null;
+  // 记录实时余额供趋势卡使用（按 平台 + 账号 id 索引）
+  var balRows = { trae:{}, wb:{} };
+  ['trae','wb'].forEach(function(k){
+    (pf[k] && pf[k].rows || []).forEach(function(r){
+      if(r && r.id) balRows[k][String(r.id)] = r;
+    });
+  });
+  state.balRows = balRows;
   state.balTotal = {
     trae: (pf.trae && typeof pf.trae.total === 'number') ? pf.trae.total : null,
     wb: (pf.wb && typeof pf.wb.total === 'number') ? pf.wb.total : null
@@ -1343,7 +1786,7 @@ function renderBal(d){
   });
   top.innerHTML = topHtml;
   // 时间戳先写，不能跟着下面的提前 return 一起被跳过
-  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('更新 ' + new Date(d.at).toTimeString().slice(0,5)) : '—';
+  if($('#balMeta')) $('#balMeta').textContent = (d && d.at) ? ('更新 ' + bjTime(d.at)) : '—';
   if(!rows.length){ list.innerHTML = '<div class="tempty">没有账号</div>'; return; }
   var html = '';
   rows.forEach(function(x){
@@ -1351,6 +1794,15 @@ function renderBal(d){
     var isRemain = (typeof r.remain === 'number' && r.remain !== null);
     var val = isRemain ? r.remain : (typeof r.total === 'number' ? r.total : null);
     var ex = balExpText(r);
+    // 行内就要能看出「有一部分是长期的」，否则剩 31 天一抹真的就像全部积分 31 天后作废。
+    if(r.longTerm > 0){
+      ex = [ex[0] + ' · 长期 ' + balNum(r.longTerm), ex[1]];
+    }
+    var expTip = (r.note ? r.note + ' · ' : '')
+      + (balDate(r) ? '最早一批 ' + balDate(r) + ' 到期' : '无到期信息')
+      + (balLastDate(r) && balLastDate(r) !== balDate(r) ? '；一年内最晚 ' + balLastDate(r) : '')
+      + (r.longTerm > 0 ? '；长期不到期 ' + balNum(r.longTerm) : '');
+    // 展开区先给一行摘要：行内只显示天数，精确时间和日期放这里
     var detSum = '';
     if(balDate(r)){
       var sumTxt = '最早 ' + balDate(r);
@@ -1360,36 +1812,55 @@ function renderBal(d){
     var packHtml = '';
     (r.packs || []).forEach(function(p){
       if(!p || typeof p !== 'object') return;
-      var pd = (typeof p.exp === 'number' && isFinite(p.exp)) ? fmtLeft((p.exp - Date.now()) / 864e5)
-        : ((typeof p.days === 'number' && isFinite(p.days)) ? fmtLeft(p.days) : '');
+      var pd = leftOf(p.exp) || ((typeof p.days === 'number' && isFinite(p.days)) ? fmtLeft(p.days) : '');
       packHtml += '<div class="bal-pack"><span>' + esc(p.name || '积分包') + '</span><b>' + esc(balNum(p.left)) + '</b><span>' + pd + '</span></div>';
     });
+    var openKey = x.pf + '|' + (r.id || r.label || '');
+    var isOpen = !!(state.balOpen && state.balOpen[openKey]);
     var detBody = detSum + packHtml;
-    var det = detBody ? '<div class="bal-det" hidden>' + detBody + '</div>' : '';
+    var det = detBody ? ('<div class="bal-det"' + (isOpen ? '' : ' hidden') + '>' + detBody + '</div>') : '';
     html += '<div class="bal-item">'
-      + '<div class="bal-row" onclick="balToggle(this)">'
+      + '<div class="bal-row" data-k="' + esc(x.pf + '|' + (r.id || r.label || '')) + '" onclick="balToggle(this)">'
       + '<span class="bal-pf">' + BAL_NAME[x.pf] + '</span>'
       + '<span class="bal-nm" title="' + esc(r.label || '') + '">' + esc(r.label || '') + '</span>'
       + '<span class="bal-rt">' + (val === null ? '—' : esc(balNum(val)))
       + (val === null ? '' : '<small>剩余</small>') + '</span>'
-      + '<span class="bal-ex' + ex[1] + '" title="' + esc((r.note ? r.note + ' · ' : '') + (balLastDate(r) ? '全部积分 ' + balLastDate(r) + ' 到期' : (balDate(r) ? balDate(r) + ' 到期' : '无到期信息')) + (balDate(r) && balLastDate(r) && balDate(r) !== balLastDate(r) ? '；最早一批 ' + balDate(r) : '')) + '">' + ex[0] + '</span>'
+      + '<span class="bal-ex' + ex[1] + '" title="' + esc(expTip) + '">' + ex[0] + '</span>'
       + '</div>' + det + '</div>';
   });
   list.innerHTML = html;
 }
 
-/* 演示页同样要自己往下走：页面挂着不动时，「剩余 N 天」不能停在打开那一刻。
- * 只按绝对到期时间戳重算文案，不发请求、不改余额数字。 */
+/* 剩余时间必须自己往下走：页面挂着不动时，「剩余 14 天 3 小时」不能停在打开那一刻。
+ * 这里只按绝对到期时间戳重算文案，不发网络请求，也不改余额数字。 */
 setInterval(function(){
-  if(!state.balLast) return;
+  if(!state.tok || !state.balLast) return;
   renderBal(state.balLast);
   renderExpiry(state.balLast);
 }, 15000);
 
+/* 光让文案自己走还不够：余额本身也会变（签到到账、自己用了积分）。
+ * 每分钟静默拉一次，服务端 30 秒缓存兜住上游压力。
+ * 只在页面可见时拉——后台标签页没必要打接口。 */
+setInterval(function(){
+  if(!state.tok) return;
+  if(document.visibilityState && document.visibilityState !== 'visible') return;
+  loadBal();
+}, 60000);
+
+/* 从后台切回来立刻对齐一次，别让用户看到回来那一刻的旧数字 */
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState === 'visible' && state.tok) loadBal();
+});
+
 function loadBal(force){
   if(!state.tok) return;
   return api('/api/balance' + (force ? '?force=1' : ''))
-    .then(function(d){ renderBal(d); renderExpiry(d); })
+    .then(function(d){
+      state.balLast = d; renderBal(d); renderExpiry(d);
+      // 实时余额到手后用同一份趋势数据重画一次：曲线点不变，大数字跟上刚刷到的余额。
+      if(state.trendLast) renderTrend(state.trendLast);
+    })
     .catch(function(){});
 }
 
@@ -1400,9 +1871,13 @@ function loadTrend(){
     .catch(function(){});
 }
 
+// 先拉实时余额再画趋势，确保大数字用实时值
 function scheduleTrend(){
   if(trendTimer) clearTimeout(trendTimer);
-  trendTimer = setTimeout(function(){ trendTimer = null; loadTrend(); loadBal(); }, 350);
+  trendTimer = setTimeout(function(){
+    trendTimer = null;
+    loadBal().then(function(){ return loadTrend(); });
+  }, 350);
 }
 
 /* ---------------- 标签页 ---------------- */
@@ -1460,6 +1935,34 @@ function claimTrae(){
 $('#traeQr').onclick = startTraeQr;
 
 $('#traeQrClaim').onclick = claimTrae;
+
+/** 导入只有 refreshToken 的账号（DSH 的 .trae-auth.cn.json 等） */
+function importTraeToken(){
+  var btn = $('#traeTokImport');
+  var txt = ($('#traeTokText') || {}).value || '';
+  txt = txt.trim();
+  if(!txt || btn.disabled) return;
+  $('#traeTokErr').textContent = '';
+  btn.disabled = true; btn.textContent = '导入中…';
+  api('/trae/api/import-token', { method:'POST', body: JSON.stringify({ text: txt }) })
+    .then(function(d){
+      var rows = (d && d.results) || [];
+      var okRows = rows.filter(function(r){ return r && r.ok; });
+      var badRows = rows.filter(function(r){ return r && !r.ok; });
+      if(!okRows.length){
+        $('#traeTokErr').textContent = (badRows[0] && badRows[0].error) || '没导入任何账号';
+      }else{
+        $('#traeTokStatus').textContent = '已导入 ' + okRows.length + ' 个账号：' + okRows.map(function(r){ return r.label; }).join('、');
+        if(badRows.length) $('#traeTokErr').textContent = badRows.length + ' 条未导入：' + (badRows[0].error || '');
+        $('#traeTokText').value = '';
+        return load('trae');
+      }
+    })
+    .catch(function(e){ $('#traeTokErr').textContent = String(e.message || e); })
+    .then(function(){ btn.disabled = false; btn.textContent = '导入账号'; });
+}
+
+if($('#traeTokImport')) $('#traeTokImport').onclick = importTraeToken;
 
 /* 粘上就直接绑定，省掉再点一次按钮 */
 $('#traeQrUrl').addEventListener('paste', function(){
@@ -1807,7 +2310,7 @@ function exRun(btn){
 }
 
 function safeName(s){
-  return String(s).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'account';
+  return String(s).replace(/[\/:*?"<>|s]+/g, '_').slice(0, 40) || 'account';
 }
 
 function exDownload(name, text){
@@ -1940,7 +2443,7 @@ function banCheck(p){
   if(err) err.textContent = '';
   if(btn){ btn.dataset.txt = btn.textContent; btn.disabled = true; btn.textContent = '检测中…'; }
   function done(){ if(btn){ btn.disabled = false; btn.textContent = btn.dataset.txt || '检测封禁'; } }
-  api('/api/bancheck', { method:'POST' }).then(function(){
+  api((API_URL.bancheck && API_URL.bancheck[p]) || '/api/bancheck', { method:'POST' }).then(function(){
     done();
     return loadAll();
   }).catch(function(e){
@@ -1968,6 +2471,7 @@ setInterval(function(){
 
 var saved = localStorage.getItem(PWD_KEY);
 if(saved) login(saved);
+bindUpdateUI();
 </script>
 
   <!-- 导出账号 -->
@@ -2130,7 +2634,6 @@ if(saved) login(saved);
   };
 })();
 </script>
-
 
 <!-- ================= 演示层：界面与线上控制台完全同款，后端改为本地模拟 ================= -->
 <div id="demoTip" style="position:fixed;left:14px;bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;padding:7px 8px 7px 13px;border-radius:999px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--sh-1);font-size:12px;line-height:1;color:var(--dim);-webkit-user-select:none;user-select:none">
