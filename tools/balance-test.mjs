@@ -21,6 +21,7 @@ async function snapshot(t, { trae = [], wb = [] }) {
       const url = new URL(request.url);
       assert.equal(url.origin, "https://self.internal");
       assert.equal(request.method, "GET");
+      assert.equal(request.redirect, "manual");
       const [, key, , action] = url.pathname.split("/");
       const list = data[key];
       if (action === "list") return Response.json({ accounts: list.map(({ id }) => ({ id, label: id })) });

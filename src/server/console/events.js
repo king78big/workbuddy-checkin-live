@@ -28,7 +28,7 @@ async function postHook(env, t, summary, relay = false) {
   }
   const req = new Request(url, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers,
     body,
     signal: AbortSignal.timeout(9000),

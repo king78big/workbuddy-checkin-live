@@ -41,7 +41,7 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 > **🔎 在线演示：https://king78big.github.io/workbuddy-checkin-live/**
 > 点击「进入演示」即可试用签到、账号管理和通知设置。演示页和正式控制台共用同一套界面，所有操作只影响浏览器中的模拟数据，可随时重置。
 
-**一键部署（推荐使用 `main`，当前 v3.3.0）**
+**一键部署（推荐使用 `main`，当前 v3.3.1）**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
@@ -362,6 +362,10 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 
 ## 变更日志
 
+### v3.3.1
+
+- 修复部分 Worker 运行环境拒绝重定向参数而导致余额为空、更新检查失败的问题。内部请求、更新和回调按原地址请求，遇到重定向就报告失败。
+
 ### v3.3.0
 
 - 将开发源码拆分到 `src/`，保留单文件部署。安装依赖后，用 `npm run build` 同步生成 `worker.js` 和 `docs/index.html`，用 `npm test` 检查构建一致性。
@@ -415,6 +419,6 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
-- 当前版本：[v3.3.0（main）](https://github.com/king78big/workbuddy-checkin-live/tree/main)
+- 当前版本：[v3.3.1（main）](https://github.com/king78big/workbuddy-checkin-live/tree/main)
 - 历史版本：[v3.1.0](https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.1.0)
 - 历史版本：v2.0.0（https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0）

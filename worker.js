@@ -4006,7 +4006,7 @@ async function selfCall(env, path, opts = {}) {
   if (!/^\/(?:api|trae|wb)\//.test(relPath)) throw new Error("自调用路径错误");
   const service = env.SELF && typeof env.SELF.fetch === "function";
   const base = service ? "https://self.internal" : selfOrigin(env);
-  const request = new Request(base + relPath, { ...init, redirect: "error" });
+  const request = new Request(base + relPath, { ...init, redirect: "manual" });
   const response = service ? await env.SELF.fetch(request) : await fetch(request);
   if (!response.ok) return { error: "自调用失败 (HTTP " + response.status + ")" };
   return response.json().catch(() => ({ error: "自调用的响应格式异常" }));
@@ -4309,7 +4309,7 @@ async function postHook(env, t, summary, relay = false) {
   }
   const req = new Request(url, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers,
     body,
     signal: AbortSignal.timeout(9e3)
@@ -4624,7 +4624,7 @@ async function runAll(env, force) {
 }
 
 // checkin:page
-var BUILD = "3.3.0";
+var BUILD = "3.3.1";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -7908,7 +7908,7 @@ html[data-dark="1"] .exp-strip {
 
     <section class="hero">
       <div class="eyebrow">Daily Check-in</div>
-      <h1>签到概览<span class="ver-chip">v3.3.0</span></h1>
+      <h1>签到概览<span class="ver-chip">v3.3.1</span></h1>
       <div class="sub" id="scheduleNote">Trae · WorkBuddy</div>
       <div class="chips">
         <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
@@ -8034,7 +8034,7 @@ html[data-dark="1"] .exp-strip {
 
   </div>
 
-  <footer>签到控制台 · v3.3.0</footer>
+  <footer>签到控制台 · v3.3.1</footer>
 
 </div>
 <script>
@@ -11555,7 +11555,7 @@ function controlRequest(target, path, init = {}) {
   return fetch(scriptUrl(target.account, target.script) + path, {
     ...init,
     headers: { Authorization: "Bearer " + target.token },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(3e4)
   });
 }
@@ -11602,7 +11602,7 @@ async function ghJson(url, env, timeout = 12e3) {
       "User-Agent": "workbuddy-checkin-worker"
     };
     if (env && env.GH_PAT) headers.Authorization = `Bearer ${env.GH_PAT}`;
-    const res = await fetch(url, { headers, signal: ctrl.signal, redirect: "error" });
+    const res = await fetch(url, { headers, signal: ctrl.signal, redirect: "manual" });
     const text = await res.text();
     let json3 = null;
     try {
@@ -11727,7 +11727,7 @@ async function pullUpdate(env) {
   const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/worker.js`;
   const r = await fetch(rawUrl, {
     headers: { "User-Agent": "workbuddy-checkin-worker" },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15e3)
   });
   if (r.status !== 200) {
@@ -12003,7 +12003,7 @@ async function dispatchGithub(env) {
     `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
     {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15e3),
       headers: {
         Authorization: `Bearer ${env.GH_PAT}`,

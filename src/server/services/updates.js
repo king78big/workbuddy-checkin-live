@@ -39,7 +39,7 @@ async function ghJson(url, env, timeout = 12e3) {
     };
     // 公开仓库不强制要 token；带上 token 只是把限额从 60/小时 提到 5000/小时
     if (env && env.GH_PAT) headers.Authorization = `Bearer ${env.GH_PAT}`;
-    const res = await fetch(url, { headers, signal: ctrl.signal, redirect: "error" });
+    const res = await fetch(url, { headers, signal: ctrl.signal, redirect: "manual" });
     const text = await res.text();
     let json3 = null;
     try {
@@ -175,7 +175,7 @@ async function pullUpdate(env) {
   const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/worker.js`;
   const r = await fetch(rawUrl, {
     headers: { "User-Agent": "workbuddy-checkin-worker" },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15000),
   });
   if (r.status !== 200) {

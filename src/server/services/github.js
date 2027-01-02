@@ -6,7 +6,7 @@ async function dispatchGithub(env) {
     `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
     {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${env.GH_PAT}`,

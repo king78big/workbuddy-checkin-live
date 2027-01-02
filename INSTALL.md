@@ -23,7 +23,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-点按钮部署 `main`（当前 v3.3.0）→ 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后配置 `CRON_SECRET` 用于历史快照和外部调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
+点按钮部署 `main`（当前 v3.3.1）→ 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后配置 `CRON_SECRET` 用于历史快照和外部调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
 
 首次使用前检查 `KV` 绑定。将 `SELF` 服务绑定指向自己的 Worker，`SELF_ORIGIN` 可以留空。未配置 `SELF` 时，备用地址只能填写自己部署的 Worker HTTPS 地址。
 
@@ -200,7 +200,7 @@ wrangler deploy --no-bundle
 
 > 仓库中的 `worker.js` 可以直接部署。若自行修改了 `src/`，请在部署前依次运行 `npm ci` 安装依赖、`npm run build` 生成 `worker.js` 和 `docs/index.html`、`npm test` 检查构建一致性。详见[开发指南](CONTRIBUTING.md)。
 
-升级至 **v3.3.0** 时还要检查[定时触发器](#设置自动签到)，将旧表达式替换成 `*/5 * * * *`。如果只更新了 Worker 代码，请在 Cloudflare 控制台同步修改触发器。
+升级至 **v3.3.1** 时还要检查[定时触发器](#设置自动签到)，将旧表达式替换成 `*/5 * * * *`。如果只更新了 Worker 代码，请在 Cloudflare 控制台同步修改触发器。
 
 刷新控制台，在页脚确认版本号。若有临期积分，展开「即将到期」可按账号和包名查看未来 15 天的到期时间线，3 天内到期的批次会标为紧急。时间按北京时间显示，已过期积分不计入合计。
 

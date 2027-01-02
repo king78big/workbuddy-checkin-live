@@ -40,7 +40,7 @@ async function selfCall(env, path, opts = {}) {
   if (!/^\/(?:api|trae|wb)\//.test(relPath)) throw new Error("自调用路径错误");
   const service = env.SELF && typeof env.SELF.fetch === "function";
   const base = service ? "https://self.internal" : selfOrigin(env);
-  const request = new Request(base + relPath, { ...init, redirect: "error" });
+  const request = new Request(base + relPath, { ...init, redirect: "manual" });
   const response = service ? await env.SELF.fetch(request) : await fetch(request);
   if (!response.ok) return { error: "自调用失败 (HTTP " + response.status + ")" };
   return response.json().catch(() => ({ error: "自调用的响应格式异常" }));

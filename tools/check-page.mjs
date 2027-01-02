@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import { Script } from "node:vm";
 import worker from "../worker.js";
 
+// 部分线上环境只支持 follow 和 manual，Node.js 默认的 Request 校验无法发现该差异。
+const bundle = await readFile(new URL("../worker.js", import.meta.url), "utf8");
+assert.doesNotMatch(bundle, /redirect\s*:\s*["']error["']/);
+
 // 通过真实入口取得最终 HTML，检查打包转义后的每一块内联脚本。
 const url = new URL("https://local.test/");
 const response = await worker.fetch(new Request(url), {}, {});

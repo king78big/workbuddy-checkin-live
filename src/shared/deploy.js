@@ -11,7 +11,7 @@ function controlRequest(target, path, init = {}) {
   return fetch(scriptUrl(target.account, target.script) + path, {
     ...init,
     headers: { Authorization: "Bearer " + target.token },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(30000),
   });
 }

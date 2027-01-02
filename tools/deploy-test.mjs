@@ -12,7 +12,7 @@ test("上传只替换入口代码，读取回来的多段文件与本地一致",
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     requests.push(url);
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     if (options.method === "PUT") {
       assert.ok(url.endsWith("/scripts/demo/content"));
       assert.deepEqual([...options.body.keys()], ["metadata", "worker.js"]);
@@ -65,6 +65,7 @@ function mockRelease(t, version, changed = false) {
     .digest("hex");
   let uploads = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.redirect, "manual");
     const address = new URL(url);
     if (address.hostname === "api.github.com") {
       if (address.pathname.endsWith("/commits")) return Response.json([]);
@@ -118,4 +119,13 @@ test("更高版本且内容一致时上传一次，并返回实际 UTF-8 字节�
   assert.equal(result.ok, true);
   assert.equal(result.bytes, release.bytes);
   assert.equal(release.uploads(), 1);
+});
+
+test("上传接口返回重定向时立即终止，不转交请求", async t => {
+  const stub = t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(opts.redirect, "manual");
+    return new Response(null, { status: 307, headers: { Location: "https://example.test/" } });
+  });
+  await assert.rejects(uploadWorker(target, code), /HTTP 307/);
+  assert.equal(stub.mock.callCount(), 1);
 });

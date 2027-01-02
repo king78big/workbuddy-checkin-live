@@ -35,6 +35,7 @@ const tasks = [],
 const logs = [];
 globalThis.fetch = async (req) => {
   if (typeof req === "string") throw Error("external disabled");
+  assert.equal(req.redirect, "manual");
   logs.push({ url: req.url, body: await req.text(), sig: req.headers.get("X-Checkin-Signature") });
   return new Response("ok");
 };
