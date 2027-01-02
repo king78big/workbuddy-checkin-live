@@ -19,8 +19,8 @@ binding = "KV"
 GH_REF = "main"
 GH_REPO = "king78big/workbuddy-daily-actions"
 GH_WORKFLOW = "workbuddy.yml"
-# 逐账号分派时需要自己的真实域名（cron 里的 cron.internal 等伪域名不能真 fetch）
-SELF_ORIGIN = "https://work.king1337.xyz"
+# 配置时仅填自己的 Worker HTTPS 地址，已绑定 SELF 时可以留空。
+SELF_ORIGIN = ""
 
 # 自调用必须走 Service Binding：Cloudflare 不允许 Worker 用 fetch 打自己同 zone 的域名
 # （错误 1042 Worker tried to fetch from another Worker on the same zone）
@@ -29,4 +29,5 @@ binding = "SELF"
 service = "workbuddy-checkin"
 
 [triggers]
-crons = ["10 0 * * *"]
+# 每 5 分钟只检查时段，默认每天北京时间 08:10 签到一次，可在管理工具调整。
+crons = ["*/5 * * * *"]

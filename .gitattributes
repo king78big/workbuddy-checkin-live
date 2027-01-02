@@ -1,0 +1,5 @@
+worker.js text eol=lf
+docs/index.html text eol=lf
+src/** text eol=lf
+tools/*.mjs text eol=lf
+*.png binary

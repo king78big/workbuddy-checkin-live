@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+{{HEAD}}
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f7">
+<title>{{TITLE}}签到控制台 · Trae + WorkBuddy</title>
+<script>try{var _th=localStorage.getItem('{{THEME_KEY}}');document.documentElement.setAttribute('data-dark',_th?(_th==='dark'?'1':'0'):((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'1':'0'));}catch(e){}</script>
+<style>
+{{STYLES}}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <span class="brand-mini"><span class="apple-logo"></span>签到控制台</span>
+    <span class="topbar-sp"></span>
+    <a class="gh" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer" title="GitHub 仓库 · king78big/workbuddy-checkin-live" aria-label="GitHub 仓库">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.9 5.34.9 11.6c0 4.91 3.17 9.07 7.57 10.53.55.1.75-.24.75-.53 0-.26-.01-1.13-.02-2.05-3.08.67-3.73-1.31-3.73-1.31-.5-1.28-1.23-1.62-1.23-1.62-1-.69.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.98 1.69 2.58 1.2 3.21.92.1-.72.39-1.21.7-1.48-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.98-.12-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.5 10.5 0 0 1 5.56 0c2.11-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.66.11 2.94.71.78 1.14 1.77 1.14 2.98 0 4.26-2.6 5.19-5.07 5.47.4.34.75 1.01.75 2.04 0 1.48-.01 2.68-.01 3.04 0 .29.19.64.76.53 4.4-1.46 7.56-5.62 7.56-10.53C23.1 5.34 18.27.5 12 .5z"/></svg>
+      <span class="gh-t">GitHub</span>
+    </a>
+    <button type="button" id="themeBtn" class="theme-btn" title="深浅色切换">◐</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div id="loginView">
+    <div class="login-card">
+      <div class="big"></div>
+      <h1>签到控制台</h1>
+      <div class="sub">Trae + WorkBuddy · 每日自动签到</div>
+      <label class="lbl" for="pwd">登录密码</label>
+      <input id="pwd" {{PASSWORD_INPUT}}>
+      <button type="button" id="loginbtn" class="btn btn-pri">登录</button>
+      <div class="hint">密码即后台的 <code>ADMIN_TOKEN</code>。登录状态存在本机浏览器，公共电脑用完请点「退出登录」。</div>
+      <div class="err" id="loginErr"></div>
+    </div>
+  </div>
+
+  <div id="mainView" hidden>
+    <div class="upd" id="updBar" hidden>
+      <span class="upd-ic">↑</span>
+      <div class="upd-tx">
+        <b>GitHub 上有新版本</b>
+        <span class="upd-meta" id="updMeta"></span>
+      </div>
+      <span class="upd-sp"></span>
+      <button class="upd-pull" id="updPull">一键更新</button>
+      <a class="upd-a" id="updLink" href="https://github.com/king78big/workbuddy-checkin-live" target="_blank" rel="noopener noreferrer">看改动</a>
+      <button class="upd-x" id="updClose" title="本次先不看">&times;</button>
+    </div>
+
+    <section class="hero">
+      <div class="eyebrow">Daily Check-in</div>
+      <h1>签到概览<span class="ver-chip">v{{VERSION}}</span></h1>
+      <div class="sub" id="scheduleNote">Trae · WorkBuddy</div>
+      <div class="chips">
+        <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
+        <span class="chip gain" id="statGainChip" title="今天所有平台签到实际到账的积分合计" hidden><i class="dot"></i>今日获得 <b id="statGain">0</b></span>
+        <span class="chip ban" id="statBan" hidden><i class="dot"></i>已封禁 <b id="banCnt">0</b></span>
+      </div>
+      <div class="hero-actions">
+        <button id="runAll" class="btn btn-pri">全部签到</button>
+        <button id="exportBtn" class="btn btn-sec" title="把全部账号导出成 JSON 文件（可原样再导入）">导出账号</button>
+        <button id="notifyOpen" class="btn btn-sec" title="配置签到结果通知">通知</button>
+        <button id="logout" class="btn btn-sec">退出登录</button>
+      </div>
+      <div class="hint" id="exportTip" hidden></div>
+    </section>
+
+    <div id="checkinFeedback" role="status" hidden></div>
+
+    <section class="card bal">
+      <div class="card-head">
+        <h2>各账号剩余积分</h2>
+        <button type="button" class="meta" id="balMeta" onclick="loadBal(1)" title="点击强制刷新余额（绕过 5 分钟缓存）">—</button>
+      </div>
+      <div class="bal-top" id="balTop"><div class="tempty">加载中…</div></div>
+      <div class="exp-strip" id="expSummary"></div>
+      <div class="bal-scroll" id="balList"></div>
+    </section>
+
+    <section class="card trend">
+      <div class="card-head">
+        <h2>剩余积分趋势</h2>
+        <span class="meta" id="trendMeta">—</span>
+      </div>
+      <div class="trend-grid" id="trendGrid"><div class="tempty">加载中…</div></div>
+    </section>
+
+    <div class="seg-wrap">
+      <nav class="tabs">
+        <button class="tab on" data-tab="trae">Trae <b id="cntTrae">0</b></button>
+        <button class="tab" data-tab="wb">WorkBuddy <b id="cntWb">0</b></button>
+      </nav>
+    </div>
+
+    <section class="panel" id="panel-trae">
+      <div class="dash-grid">
+        <div class="col">
+          <div class="card actions">
+            <button class="btn btn-pri" data-run="trae">立即签到</button>
+            <button class="btn btn-sec" data-bancheck="trae">检测封禁</button>
+            <button class="btn btn-sec" data-refresh="trae">刷新</button>
+            <div class="err" id="err-trae"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Trae 账号</h2><span class="meta" id="lastRun-trae">—</span></div>
+            <div class="list" id="list-trae"><div class="empty">加载中…</div></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <div class="card-head"><h2>扫码登录 · Trae</h2></div>
+            <div class="row">
+              <button class="btn btn-pri" id="traeQr">添加账号</button>
+            </div>
+            <div class="hint" id="traeQrStatus">点按钮打开官方登录页，用抖音扫码。登录完成后浏览器会停在一个打不开的本地页面，把地址栏里的整段链接复制过来即可。</div>
+            <div id="traeQrFallback" style="margin-top:12px">
+              <input id="traeQrUrl" placeholder="粘贴登录后地址栏的整段链接（127.0.0.1:17388/…）">
+              <div class="row" style="margin-top:10px">
+                <button id="traeQrClaim" class="btn btn-sec">绑定账号</button>
+              </div>
+              <div class="err" id="traeQrErr"></div>
+            </div>
+            <div class="hint2">扫码走官网抖音授权，设备密钥由本服务现场生成并加密保存。全程无需在本机安装或运行任何东西。</div>
+            <div class="card-head" style="margin-top:22px"><h2>导入令牌 · Trae</h2></div>
+            <div class="hint">适用于已在别处登录过、只有 refreshToken 的账号（例如 DSH 的 <code>.trae-auth.cn.json</code>）。粘入整个 JSON 或单纯一段 refreshToken 都可以，也支持一次粘多个。</div>
+            <textarea id="traeTokText" class="tokarea" spellcheck="false" placeholder="{&quot;credentials&quot;:[{&quot;accountName&quot;:&quot;...&quot;,&quot;refreshToken&quot;:&quot;...&quot;}]}"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button id="traeTokImport" class="btn btn-sec">导入账号</button>
+            </div>
+            <div class="err" id="traeTokErr"></div>
+            <div class="hint" id="traeTokStatus">导入后账号会跟扫码账号一样参与签到与限流检测。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-wb" hidden>
+      <div class="dash-grid">
+        <div class="col">
+          <div class="card actions">
+            <button class="btn btn-pri" data-run="wb">立即签到</button>
+            <button class="btn btn-sec" data-bancheck="wb">检测封禁</button>
+            <button class="btn btn-sec" data-refresh="wb">刷新</button>
+            <div class="err" id="err-wb"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>WorkBuddy 账号</h2><span class="meta" id="lastRun-wb">—</span></div>
+            <div class="list" id="list-wb"><div class="empty">加载中…</div></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <div class="card-head"><h2>扫码登录 · WorkBuddy</h2></div>
+            <div class="row">
+              <button class="btn btn-pri" id="wbQr">添加账号（国内版）</button>
+              <button class="btn btn-pri" id="wbQrIntl">添加账号（国际版）</button>
+            </div>
+            <div class="hint" id="wbQrStatus">国内版走 copilot.tencent.com，用微信扫码；国际版走 www.workbuddy.ai，用该站点账号登录。登录完成账号会自动保存。</div>
+            <div class="hint2">二维码由官方登录页渲染，本服务不接触你的登录凭据。</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>令牌登录 · WorkBuddy</h2></div>
+            <div class="hint">把官网登录后的 access_token / refresh_token JSON 粘在这里，支持一次粘多个账号。格式：{&quot;access_token&quot;:&quot;...&quot;,&quot;refresh_token&quot;:&quot;...&quot;}，也接受整段 auth_raw 原样 JSON。</div>
+            <textarea id="wbTokText" class="tokarea" spellcheck="false" placeholder="{&#10;  &quot;access_token&quot;: &quot;eyJhbGciOi...&quot;,&#10;  &quot;refresh_token&quot;: &quot;...&quot;&#10;}"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button class="btn btn-pri" id="wbTokSave">导入账号</button>
+            </div>
+            <div class="hint" id="wbTokStatus">提供 refresh_token 后可自动续期。仅导入 access_token 时，到期需重新登录。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="toolbox"></section>
+
+  </div>
+
+  <footer>签到控制台 · v{{VERSION}}</footer>
+
+</div>
+<script>
+{{SCRIPTS}}
+{{STARTUP}}
+bindUpdateUI();
+</script>
+
+  <!-- 导出账号 -->
+  <div class="nv-mask" id="exModal" hidden>
+    <div class="nv-card">
+      <div class="nv-head">
+        <h3>导出账号</h3>
+        <button type="button" class="nv-x" id="exClose">×</button>
+      </div>
+      <div class="nv-body">
+        <div class="ex-tools">
+          <button type="button" id="exAll">全选</button>
+          <button type="button" id="exNone">全不选</button>
+          <button type="button" id="exInv">反选</button>
+          <span class="ex-cnt" id="exCnt">已选 0 个</span>
+        </div>
+        <div class="ex-list" id="exList"><div class="ex-empty">加载中…</div></div>
+        <div class="ex-mode">
+          <label><input type="radio" name="exMode" value="single" checked> 单账号一个文件（每个账号单独下载）</label>
+          <label><input type="radio" name="exMode" value="multi"> 多账号一个文件（合并成一个）</label>
+        </div>
+        <p class="nv-tip" id="exTip">导出的文件可直接粘回「令牌登录」输入框重新导入。Trae 账号带设备密钥，请妥善保管。</p>
+      </div>
+      <div class="nv-foot">
+        <span class="nv-msg" id="exMsg"></span>
+        <button type="button" id="exCancel">取消</button>
+        <button type="button" class="pri" id="exGo">导出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通知设置 -->
+  <div class="nv-mask" id="nvModal" hidden>
+    <div class="nv-card">
+      <div class="nv-head">
+        <h3>签到结果通知</h3>
+        <button type="button" class="nv-x" id="nvClose">×</button>
+      </div>
+      <div class="nv-body">
+        <section class="nv-sec">
+          <label class="nv-h"><input type="checkbox" id="tgOn"> Telegram</label>
+          <div class="nv-row"><span>Bot Token</span><input id="tgToken" placeholder="123456:ABC-DEF..." autocomplete="off"></div>
+          <div class="nv-row"><span>Chat ID</span><input id="tgChat" placeholder="123456789" autocomplete="off"></div>
+          <p class="nv-tip">找 <b>@BotFather</b> 发 <code>/newbot</code> 拿 Token；先给 bot 发条消息，再访问 <code>api.telegram.org/bot&lt;token&gt;/getUpdates</code> 取 chat id。</p>
+        </section>
+
+        <section class="nv-sec">
+          <label class="nv-h"><input type="checkbox" id="qqOn"> QQ 机器人</label>
+          <div class="nv-row"><span>AppID</span><input id="qqAppId" placeholder="q.qq.com 创建机器人后获得" autocomplete="off"></div>
+          <div class="nv-row"><span>AppSecret</span><input id="qqSecret" type="text" placeholder="同一页面的 AppSecret" autocomplete="off"></div>
+          <div class="nv-row"><span>OpenID</span><input id="qqOpenid" placeholder="user_openid，不是 QQ 号" autocomplete="off"></div>
+          <p class="nv-tip"><b>怎么拿</b>：本机终端跑下面这条，然后给机器人发条私聊消息，它会直接打印 OpenID。</p>
+          <div class="nv-os" id="qqHelperOs">
+            <button type="button" data-os="win" class="on">Windows</button>
+            <button type="button" data-os="mac">macOS / Linux</button>
+          </div>
+          <div class="nv-cmd">
+            <code id="qqHelperCmd">curl.exe -O {origin}/qq/openid-helper.mjs</code>
+            <button type="button" class="nv-copy" data-copy="qqHelperCmd">复制</button>
+          </div>
+          <div class="nv-cmd">
+            <code id="qqHelperRun">node openid-helper.mjs AppID AppSecret</code>
+            <button type="button" class="nv-copy" data-copy="qqHelperRun">复制</button>
+          </div>
+          <p class="nv-tip" id="qqHelperNote">两条<b>分开执行</b>（PowerShell 5 不认 &amp;&amp;）。第二条里的 AppID / AppSecret 换成上面填的值；跑起来后 60 秒内给机器人发条私聊，终端会打印 <code>user_openid</code>。</p>
+
+          <p class="nv-tip nv-warn">官方对「主动消息」有频次限制，超了会返回错误码。QQ 用户需要在 QQ 客户端机器人设置里打开「允许主动发送消息」。</p>
+        </section>
+
+      </div>
+      <div class="nv-foot">
+        <span class="nv-msg" id="nvMsg"></span>
+        <button type="button" id="nvTest">发测试</button>
+        <button type="button" class="pri" id="nvSave">保存</button>
+      </div>
+    </div>
+  </div>
+<script>
+{{DIALOGS}}
+</script>
+
+{{DEMO}}
+</body>
+</html>

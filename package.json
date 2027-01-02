@@ -1,12 +1,15 @@
 {
   "name": "workbuddy-checkin",
-  "version": "3.1.0",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "description": "Trae + WorkBuddy 每日签到（Cloudflare Worker + KV + Cron）",
   "main": "worker.js",
   "scripts": {
-    "deploy": "wrangler deploy"
+    "build": "node tools/build.mjs",
+    "check:build": "node tools/build.mjs --check",
+    "test": "node tools/build.mjs --check && node tools/check-page.mjs && node tools/verify-demo-page.mjs && node tools/test-expiry-text.mjs && node --test tools/deploy-test.mjs tools/balance-test.mjs tools/expiry-test.mjs tools/auth-test.mjs tools/backend-test.mjs tools/cron-test.mjs",
+    "deploy": "node tools/build.mjs && wrangler deploy"
   },
   "cloudflare": {
     "bindings": {
@@ -14,10 +17,10 @@
         "description": "唯一存储：账号、登录态、签到历史、通知配置都在这个 KV 里。部署时自动创建，无需手动操作。"
       },
       "SELF_ORIGIN": {
-        "description": "（必需）自己的真实域名，例如 https://work.king1337.xyz。Cron 触发时主机名是伪域名，逐账号分派要用它拼自调用地址。"
+        "description": "（可选）只在未绑定 SELF 时使用，必须填写自己的 Worker HTTPS 地址。"
       },
       "SELF": {
-        "description": "（必需）service 类型的 Service Binding，指向自己。Cloudflare 禁止 Worker 用 fetch 打自己同 zone 的域名（错误 1042），自调用只能走它。缺了它账号一多就会撞 subrequest 上限。"
+        "description": "将 service 类型的 Service Binding 指向自己的 Worker，用于分派签到、刷新余额和记录快照。"
       },
       "ADMIN_TOKEN": {
         "description": "控制台登录密码 + 管理接口鉴权，自行设置，建议 16 位以上。"
@@ -27,7 +30,16 @@
       },
       "GH_PAT": {
         "description": "（可选）GitHub Personal Access Token，用于触发 king78big/workbuddy-daily-actions 的 Actions workflow 双保险通道。"
+      },
+      "CRON_SECRET": {
+        "description": "定时任务与历史快照的内部调用口令，自行生成并设为 Secret。"
       }
     }
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

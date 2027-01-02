@@ -2,7 +2,7 @@
 
 把 **Trae** 和 **WorkBuddy** 两个平台的每日签到搬到云端：不用开电脑、不用装客户端、不用守时间。各登录一次把账号托管进去，之后 Worker 自己续期令牌、按时签到，签完给你发消息，页面上还能看到每个账号剩多少积分、什么时候到期。
 
-全部代码在 `worker.js` 一个文件里，是打包产物，没有构建步骤、没有运行时依赖。
+**直接部署**用仓库里的 `worker.js`，单文件、无运行时依赖，不用自己构建。**改代码**从 [`src/`](src/) 开始，构建和测试见[开发指南](CONTRIBUTING.md)。
 
  **与原版的区别**
 
@@ -12,11 +12,13 @@
 
  **+** 增加了账号access_token登录
 
- **+** WorkBuddy账号封禁和限流显示（trae很快上线）
+ **+** WorkBuddy 和 Trae 账号封禁和限流显示
 
  **+** 增加了积分曲线更直观的展示了积分用量
 
  **+** 全新苹果风 UI（v3.1.0）：SF 系字体栈、大圆角卡片、毛玻璃顶栏、明暗双主题自动跟随系统、状态印章与到期预警重设计
+
+ **+** 「即将到期」按账号和积分包分组，展开就能看清未来 15 天每批积分的到期时间和分值
 
  **-** 删除了Qoder相关代码和显示因为Qoder已停止免费送积分
 
@@ -37,23 +39,15 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 
 > **🔎 在线演示：https://king78big.github.io/workbuddy-checkin-live/**
-> 和部署后的控制台**是同一份界面**（同一套 HTML/CSS/渲染逻辑），只是把后端换成了浏览器里的模拟数据。不用部署、不用登录，随便填个密码就进得去，签到、改名、删号、通知设置都能真的点。数据只存在你自己浏览器里（左下角有「重置」），不发任何网络请求，不含任何真实账号信息。
+> 点击「进入演示」即可试用签到、账号管理和通知设置。演示页和正式控制台共用同一套界面，所有操作只影响浏览器中的模拟数据，可随时重置。
 
-> **一键部署（推荐）：**
-
-**固定版本（推荐，本次发布 = v3.1.0）：**
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live/tree/release-v3.1.0)
-
-上面这个按钮拉的是 `release-v3.1.0` 分支，内容锁死在本版本，上游后续改动不会影响你部署出来的东西。
-
-想始终跟最新代码（含之后的修复）就用这个：
+**一键部署（推荐使用 `main`，当前 v3.3.0）**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-> 两个按钮现在部署出来的东西完全一样（`release-v3.1.0` 与 `main` 指向同一个提交），区别只在于固定版本按钮把代码钉住，不会随仓库后续变化。
+点上面的按钮 → 登录 Cloudflare → 设置 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后检查[自调用绑定](#自调用绑定self_origin--self)并配置 `CRON_SECRET`，用于写入历史快照和外部定时调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
 
-点上面的按钮 → 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）和 `GH_PAT`（双通道，可选）→ 部署完成。KV 命名空间会**自动创建并绑定**，不用手动建。
+如需旧版，可[部署固定分支 `release-v3.1.0`](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live/tree/release-v3.1.0)。该分支不含新版签到修复、管理工具和到期时间线。
 
 > **使用前必读：本页底部的「免责协议」。** 这是非官方工具，接口均为逆向所得，账号风险自负。
 >
@@ -67,7 +61,7 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 |        | Trae          | WorkBuddy     |
 | ------ | ------------- | ------------- |
-| 加账号   | 抖音扫码          | 微信扫码 / 令牌登录   |
+| 加账号   | 抖音扫码 / 导入令牌 | 国内版微信扫码 / 国际版官网登录 / 令牌登录 |
 | 签到内容  | 每日积分领取        | 每日签到          |
 | 列表显示  | 剩余积分、真实到期时间    | 剩余积分、真实到期时间    |
 
@@ -77,11 +71,15 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 ## 界面预览
 
-下面的截图全部来自上面那个在线演示站，账号和积分都是演示数据。
+以下截图取自本地构建的演示页，使用虚构账号和积分。
 
 | 登录 | 控制台 |
 | --- | --- |
 | ![登录](docs/screenshots/01-login.png) | ![控制台](docs/screenshots/02-dashboard.png) |
+
+**即将到期**（未来 15 天，按北京时间显示，3 天内到期的积分优先提醒）
+
+![按账号和积分包查看到期时间线](docs/screenshots/06-expiry.png)
 
 **账号与签到状态**（Trae）：
 
@@ -99,19 +97,20 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 ## 功能特性
 
-1. **自动签到**：Cron 定时跑，或手动点「全部签到」、打 `/cron`、`/api/run-all`，同一套 `runAll()` 链路，签完必发汇总通知。
-2. **令牌登录（v3.0.1 新增）**：不想扫码时，把 `access_token` / `refresh_token` 的 JSON 直接粘进 WorkBuddy 面板右侧的「令牌登录」卡片，点「导入账号」即可，支持一次粘多个账号。详见下方[令牌登录](#令牌登录workbuddy)。
-3. **每账号剩余积分 + 到期时间**：直接查平台资源接口，显示「还有余额的包里最早过期的那一个」，点开行内明细可看全部积分包。WorkBuddy 的剩余积分按 `get-user-resource-summary` 返回的 `CycleRemainCapacity`（实时剩余）统计，国内版与国际版两个入口的账号统一展示。
-4. **到期提醒**：剩余不足 15 天的积分包标记为黄色，不足 3 天标红为紧急。
+1. **自动签到**：默认每天北京时间 08:10 执行，也可点「全部签到」或调用 `/cron`、`/api/run-all`。默认跳过当天已完成且已记录积分的账号。当天全部完成后，重复调用不会再发汇总通知。
+2. **令牌登录（v3.0.1 新增）**：不想扫码时，把 `access_token` / `refresh_token` 的 JSON 直接粘进 WorkBuddy 面板的「令牌登录」卡片，点「导入账号」即可，支持一次粘多个账号。详见下方[令牌登录](#令牌登录workbuddy)。
+3. **每账号剩余积分 + 到期时间**：余额主行显示最晚一批剩余积分的可用时间，点开行内明细可看各批次。WorkBuddy 总余额使用 `get-user-resource-summary` 返回的 `TotalCredits`，面板分批明细优先使用 `CycleCapacityRemainPrecise`，国内版与国际版两个入口的账号统一展示。
+4. **到期提醒**：「即将到期」按账号和积分包名称分组。展开时间线可以查看未来 15 天每批积分的到期时间（北京时间），看完可收起。3 天内到期的批次标为紧急，已过期积分不计入未来 15 天的合计。
 5. **剩余积分趋势**：每轮签到后把当日数据写进 KV `hist:log:{trae|wb}`，滚动保留 120 天，前端读取最近 7 天，画剩余积分变化曲线并列出各账号当前余额。
 6. **通知结果可见**：每次通知结果写进 KV `notify:last`，页面右上角显示「通知 HH:MM 已发 / 失败」。
-7. **双保险 GitHub 通道**：Worker 每次定时跑完，还会触发另一个仓库的 GitHub Actions workflow（见下文 Secrets 说明）。
+7. **双保险 GitHub 通道**：配置后，只在每天的开始时间自动触发一次 GitHub Actions，补签时不重复触发。
+8. **管理工具**：可设置签到时间、查操作日志、按分组筛选账号、批量补签或改名、导出近 7 天或 30 天的签到积分报表。开启「临期首选」后，各平台会置顶最早到期且仍有积分的可用账号，只改变控制台排序。
 
 ---
 
 ## 令牌登录（WorkBuddy）
 
-扫码要用手机、二维码还会在 5–6 分钟后失效；有些时候手边只有一个能复制文本的环境，或者要一次性导入十几个账号。WorkBuddy 面板右侧新增了一张「**令牌登录 · WorkBuddy**」卡片，用粘贴 token 的方式替代扫码。
+扫码要用手机、二维码还会在 5–6 分钟后失效；有些时候手边只有一个能复制文本的环境，或者要一次性导入十几个账号。WorkBuddy 面板有一张「**令牌登录 · WorkBuddy**」卡片，用粘贴 token 的方式替代扫码。
 
 ### 怎么用
 
@@ -161,14 +160,14 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 ## 架构与数据存储
 
-- **单文件**：`worker.js` 是打包产物，直接部署，不能再交给 esbuild 二次打包。
+- **源码与部署文件**：源码按模块放在 `src/`，构建时生成单文件 `worker.js` 和演示页 `docs/index.html`。部署时使用 `--no-bundle`，避免二次打包。
 - **两个平台模块**：`Trae`、`WorkBuddy` 两个模块各自处理登录态、令牌续期与签到；顶层 `index_default` 统一鉴权、调度、发通知、写快照。
 - **KV 存储（统一 `env.KV` + 前缀）**：
   - `trae:*` / `wb:*`：各平台账号、登录态
-  - `bal:cache`：余额缓存（2 分钟）
   - `hist:log:trae` / `hist:log:wb`：120 天签到历史
   - `notify:config` / `notify:last`：通知配置与最近结果
   - `daydone:*`：当日幂等标记（已签则跳过，不重复发通知）
+- **余额缓存**：使用 Cloudflare Cache API，默认保存 5 分钟，点击「各账号剩余积分」右上角的更新时间可强制刷新。
 - **加密**：账号令牌用 `MASTER_KEY` 经 HKDF-SHA256 派生子密钥后 AES-GCM 加密存进 KV，不落明文。
 - **密钥的真相**：代码里 `traeEnv()` / `wbEnv()` 分别把 `TRAE_MASTER_KEY` / `WB_MASTER_KEY` 填成同一个 `env.MASTER_KEY`，`kvFor()` 也统一走 `env.KV` 加前缀。所以**实际生效的加密密钥只有一个 `MASTER_KEY`、存储只有一个 `KV` 命名空间**，不需要任何 `TRAE_*` / `WB_*` 之类的额外绑定或密钥。
 
@@ -179,7 +178,7 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 - 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
 - 一键部署：只需浏览器登录 Cloudflare
 - 方式一（wrangler）：本机能装 `wrangler`（通过 npm/pnpm）
-- 方式二（`wb_deploy.mjs`）：本机有 Node.js
+- 方式二（`wb_deploy.mjs`）使用 Node.js 22 或更高版本，仅适用于升级已有部署
 - 一个密码管理器：`MASTER_KEY` 与 `ADMIN_TOKEN` 丢了都只能重置
 
 ---
@@ -190,7 +189,7 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 
 ### 方式一：`wrangler deploy --no-bundle`（手动）
 
-`wrangler.toml` 已声明好唯一的 `KV` 绑定（id 留空，部署时自动创建）与 `[vars]`、Cron，改好自己的 Worker 名字后直接部署：
+`wrangler.toml` 已声明好唯一的 `KV` 绑定（id 留空，部署时自动创建）与 `[vars]`、Cron。把 `name` 和 `SELF` 绑定的 `service` 改成同一个 Worker 名，设置好 `SELF` 后可将 `SELF_ORIGIN` 留空。
 
 ```bash
 npm i -g wrangler
@@ -199,59 +198,37 @@ wrangler login
 # 如需手动指定：wrangler kv namespace create KV，再把返回 id 填进 wrangler.toml
 wrangler secret put ADMIN_TOKEN
 wrangler secret put MASTER_KEY
-wrangler secret put GH_PAT
+wrangler secret put CRON_SECRET
+# 仅启用 GitHub 双通道时需要
+# wrangler secret put GH_PAT
 wrangler deploy --no-bundle
 ```
 
 > **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
 
-### 方式二：`wb_deploy.mjs`（备选，纯 fetch，不需要 wrangler）
+### 方式二 · 用 `wb_deploy.mjs` 升级已有 Worker
 
-脚本读取环境变量并调用 Cloudflare API 上传脚本，需要这些环境变量：
+此命令只替换代码，保留现有 KV、Secret、服务绑定和定时触发器。首次部署或需要更改配置时请使用方式一。升级前核对自己的 Worker 名称，确认已在运行本项目。
 
-| 环境变量 | 必需 | 说明 |
+| 环境变量 | 要求 | 用途 |
 | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API 令牌 |
-| `CLOUDFLARE_ACCOUNT_ID` | ✅ | 账户 ID，在 Cloudflare 控制台右侧栏可复制 |
-| `CLOUDFLARE_KV_NAMESPACE_ID` | ✅ | KV 命名空间 `KV` 的 id（`wrangler kv namespace create KV` 获取） |
+| `CLOUDFLARE_API_TOKEN` | 必填 | 读取和更新 Worker 代码。通过本地环境安全注入，无需写入源码 |
+| `CLOUDFLARE_ACCOUNT_ID` | 必填 | Cloudflare 账户 ID |
+| `CF_SCRIPT_NAME` | 可选 | 目标 Worker 名，默认 `workbuddy-checkin` |
 
-> 代码只使用 `env.KV` 一个 KV 绑定，不再需要 `TRAE_KV` / `WB_KV`。KV 命名空间与 Secret 需先建好，详见 [INSTALL.md](INSTALL.md)。
->
-> 脚本除 `KV` 外还会声明 `SELF_ORIGIN`（自有域名）和 `SELF`（`service` 类型的 Service Binding，指向自己）。**这两个绑定不能省**：签到是按账号逐个分派到独立 invocation 执行的，自调用必须走 Service Binding，因为 Cloudflare 不允许一个 Worker 用 `fetch` 打自己同 zone 的域名（错误 1042）。少了它们，账号一多就会撞上单次 invocation 的 subrequest 上限（免费计划 50 次）。
+在项目根目录先运行 `node wb_deploy.mjs --check`，离线检查包版本和目标名称。确认无误后运行 `node wb_deploy.mjs`。如果线上代码已经一致，脚本会跳过上传。上传后会重新读取线上代码并核对内容。失败时返回非零退出码。
 
-```bash
-export CLOUDFLARE_API_TOKEN='<你的令牌>'
-export CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
-export CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-node wb_deploy.mjs
-```
+### 修改源码后构建和自检
 
-Windows PowerShell 等价写法：
-
-```powershell
-$env:CLOUDFLARE_API_TOKEN='<你的令牌>'
-$env:CLOUDFLARE_ACCOUNT_ID='<你的账户 id>'
-$env:CLOUDFLARE_KV_NAMESPACE_ID='<KV id>'
-node wb_deploy.mjs
-```
-
-> `wb_deploy.mjs` 会检查 PUT 响应状态：失败时打印 HTTP 状态与响应体，并以退出码 1 结束，可直接接 CI。
-
-### 部署前自检：`node tools/check-page.mjs`
-
-`worker.js` 里的整个前端是包在一个模板字符串（`var PAGE = \`...\``）里的。这带来一个隐蔽的坑：页面脚本里写 `'\n'`，模板字符串会先把它解析成**真正的换行符**，输出到浏览器的 HTML 就变成 `'` + 换行 + `'`，整段脚本语法错误、页面上所有按钮点了都没反应。而这时 `node --check worker.js` 依然通过，因为它检查的是 Worker 后端，不是页面脚本。
-
-每次改完前端、部署前跑一次：
+首次开发或依赖锁文件变化时，先用 `npm ci` 安装依赖。修改 `src/` 后，在仓库根目录构建并测试。直接改 `worker.js` 或 `docs/index.html` 的内容会在下次构建时被覆盖。
 
 ```bash
-node tools/check-page.mjs
+npm ci
+npm run build
+npm test
 ```
 
-它会做三件事，任何一项失败都以退出码 1 结束：
-
-1. 把 `worker.js` 里的 `PAGE` 模板字符串真正渲染成 HTML，逐个 `<script>` 块做语法校验（等价于 `node --check`）；
-2. 同样校验 `docs/index.html` 的全部脚本；
-3. 扫描 `PAGE` 模板内是否还有会被误解析的裸 `\n`（应写成 `\\n`）。
+`npm run build` 同步生成 Worker 和演示页，`npm test` 会检查构建产物与源码是否一致。提交时请包含更新后的两个文件，方便其他人直接部署和预览。目录和测试说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ---
 
@@ -263,10 +240,8 @@ node tools/check-page.mjs
 | --- | --- | --- |
 | `ADMIN_TOKEN` | ✅ | 控制台登录密码 + 管理接口鉴权，自行设置，建议 16 位以上 |
 | `MASTER_KEY` | ✅ | 唯一实际生效的加密密钥：32 字节随机值的 base64（44 字符，`=` 结尾），加密所有账号令牌。**丢失 = 全部重新扫码** |
-| `GH_PAT` | ✅（用于双通道） | GitHub Personal Access Token，触发另一个仓库的 Actions workflow |
-| `CRON_SECRET` | 可选 | `/cron` 独立鉴权密钥。**未配置时 `/cron` 直接返回 500，不再回退 `ADMIN_TOKEN`**；定时触发的 `scheduled` 不受影响 |
-
-这三个 Secret（`ADMIN_TOKEN` / `MASTER_KEY` / `GH_PAT`）连同 `KV` 绑定，与 `package.json` 的 `cloudflare.bindings`、`.dev.vars.example` 完全一致。
+| `GH_PAT` | 仅 GitHub 双通道需要 | GitHub Personal Access Token，触发另一个仓库的 Actions workflow |
+| `CRON_SECRET` | 外部调用需要 | `/cron` 和 `/api/snapshot` 使用独立密钥。未配置时这两个接口不可用，内置定时签到仍可运行并直接写入快照 |
 
 生成 `MASTER_KEY`（浏览器 F12 → Console）：
 
@@ -284,7 +259,7 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 | `GH_REPO` | `king78big/workbuddy-daily-actions` | 被触发的 GitHub 仓库 |
 | `GH_WORKFLOW` | `workbuddy.yml` | 被触发的 workflow 文件名 |
 
-Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub Actions `dispatches` 接口触发 `king78big/workbuddy-daily-actions` 的 `workbuddy.yml`（`/trigger-github` 接口也可手动触发）。
+要启用双通道，先把 `GH_REPO`、`GH_REF` 和 `GH_WORKFLOW` 改成自己的仓库、分支和工作流，再配置 `GH_PAT`。Worker 在每天的开始时间发起调度，也可用 `/trigger-github` 手动触发。
 
 ### KV 命名空间绑定
 
@@ -292,20 +267,20 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 
 ### 自调用绑定（`SELF_ORIGIN` + `SELF`）
 
-除了 `KV`，还需要两个绑定：
+请优先将 `SELF` 绑定到当前 Worker。`SELF_ORIGIN` 默认为空，只在没有 `SELF` 服务绑定时使用。
 
 | 类型 | 名称 | 值 | 作用 |
 | --- | --- | --- | --- |
-| `plain_text` | `SELF_ORIGIN` | 例如 `https://work.king1337.xyz` | 自己的真实域名。Cron 触发时 `request.url` 的主机是 `cron.internal` 这类伪域名，直接 fetch 会失败，需要用它兜底 |
-| `service` | `SELF` | 自己的 Worker 名（如 `workbuddy-checkin`） | 自调用通道。Cloudflare 禁止 Worker 用 `fetch` 打自己同 zone 的域名（错误 1042），只能用 Service Binding |
+| `plain_text` | `SELF_ORIGIN` | 例如 `https://checkin.example.com` | 可选。只填写自己的 Worker HTTPS 地址，供未配置 `SELF` 时使用 |
+| `service` | `SELF` | 自己的 Worker 名（如 `workbuddy-checkin`） | 用于分派签到、刷新余额和记录历史快照 |
 
-**为什么需要自调用**：账号多起来之后，单次 invocation 跑完全部账号会撞上 subrequest 上限（免费计划每次调用 50 个）。现在「全部签到」和「刷新余额」都是把每个账号分派到**独立的 invocation** 里跑，各自单独计算配额。缺了这两个绑定，分派会整体失败并退回旧的串行模式，账号一多就必然超限。
+「全部签到」和「刷新余额」会将各账号的任务分派到独立的 Worker 调用，降低单次请求的子请求用量。建议使用 `SELF`，避免同域访问受限。
 
 ---
 
 ## 接口列表
 
-鉴权方式：管理接口用 `X-Admin-Token` 请求头（或 `Authorization: Bearer <token>`）；`/cron` 用 `X-Cron-Secret` 请求头。**两者都不再接受 URL 查询参数**，密钥不会出现在访问日志和浏览器历史里。
+管理接口使用 `X-Admin-Token` 请求头。`/cron` 和 `/api/snapshot` 使用 `X-Cron-Secret`。请勿将密钥放在 URL 中。
 
 | 路径 | 方法 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -315,9 +290,13 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 | `/oauth/probe` | GET | 无 | 探针，返回 `ok` |
 | `/api/ping` | GET | ADMIN_TOKEN | 存活检查 |
 | `/api/run-all` | POST | ADMIN_TOKEN | 手动全量签到（`?force=1` 强制） |
-| `/api/balance` | GET | ADMIN_TOKEN | 各平台余额（`?force=1` 强制刷新，默认 2 分钟缓存） |
+| `/api/balance` | GET | ADMIN_TOKEN | 各平台余额（`?force=1` 强制刷新，默认 5 分钟缓存） |
 | `/api/history` | GET | ADMIN_TOKEN | 签到历史（`?days=N`）与最近通知状态 |
-| `/api/snapshot` | POST | ADMIN_TOKEN | 写当日快照 |
+| `/api/snapshot` | POST | Cron Secret | 只写当日快照，不发起签到 |
+| `/api/tools` | GET/POST | ADMIN_TOKEN | 读取管理设置、保存配置或执行批量操作 |
+| `/api/tools/logs` | GET | ADMIN_TOKEN | 最近 100 条操作记录 |
+| `/api/update/check` | GET | ADMIN_TOKEN | 检查 GitHub 上是否有更高版本 |
+| `/api/update/pull` | POST | ADMIN_TOKEN | 拉取新版本并更新 Worker 代码 |
 | `/api/notify` | GET/POST | ADMIN_TOKEN | 读取 / 保存通知配置 |
 | `/api/notify/test` | POST | ADMIN_TOKEN | 发送测试通知 |
 | `/qq/openid-helper.mjs` | GET | 无 | QQ openid 辅助脚本 |
@@ -331,31 +310,24 @@ Worker 的 `scheduled` 每次跑完签到后，会通过 `GH_PAT` 调用 GitHub 
 
 ## 定时任务（Cron）
 
-Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangler.toml` 默认已配：
+`wrangler.toml` 中的 `*/5 * * * *` 让 Worker 每 5 分钟核对一次时间。实际签到时间在控制台底部「管理工具 → 定时设置」里调整，按照北京时间填写，精确到 5 分钟，不能跨天。
 
-| Cron | 北京时间 |
-| --- | --- |
-| `10 0 * * *` | 08:10 |
+| 开始时间 | 结束时间 | 执行方式 |
+| --- | --- | --- |
+| 08:10 | 08:10 | 默认每天只签一次 |
+| 08:10 | 09:00 | 08:10 签到，09:00 只补签当天未完成的账号 |
 
-想一天跑多次可再加（每跑一次发一条通知）：
-
-| Cron | 北京时间 |
-| --- | --- |
-| `10 0 * * *` | 08:10 |
-| `17 4 * * *` | 12:17 |
-| `37 15 * * *` | 23:37 |
-
-配置位置：Worker → Settings → Triggers → Cron Triggers。签到接口幂等，多跑不会重复加分，但每次都会发一条通知；不想一天收多条，只留 `10 0 * * *` 即可。
+旧版升级时，到 Worker → Settings → Triggers → Cron Triggers 将原触发器替换为 `*/5 * * * *`。其他时刻不会触发签到或 GitHub Actions。独立调用 `/cron` 不受面板时间限制。
 
 ---
 
 ## 常见问题
 
 **定时任务为什么不发通知？**
-先看页面右上角有没有「通知 HH:MM 失败」：有就是发出去了但对方拒收（QQ 配额用完等），没有就是没跑或没配通知。
+先在「管理工具」核对定时设置和操作日志。当天已全部完成时会跳过重复签到和通知。若有失败记录，再检查通知配置、平台配额和渠道测试结果。
 
 **余额和客户端显示的差几十？**
-接口返回的是实时值，页面有 2 分钟缓存（点右上角时间强制刷新）。WorkBuddy 的剩余积分取自 `get-user-resource-summary` 的 `CycleRemainCapacity`（实时剩余），不再用初始容量，所以详情里不会再出现吃掉一部分后仍显示满额的情况。点开账号行看积分包明细，能对上是哪一个包。
+面板余额缓存 5 分钟，点击余额更新时间可立即刷新。WorkBuddy 总余额来自 `get-user-resource-summary` 的 `TotalCredits`，面板分批明细优先取 `CycleCapacityRemainPrecise`，缺失时依次取 `CycleCapacityRemain` 和 `CapacityRemain`。点开账号行可查看分批明细。
 
 **令牌登录和扫码，我该用哪个？**
 长期托管优先扫码（有 `refresh_token`，Worker 自己续期，基本不用管）。扫码不方便、或要批量导入时用令牌登录；只粘了 `access_token` 的账号到期就得再粘一次。
@@ -389,6 +361,21 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 ---
 
 ## 变更日志
+
+### v3.3.0
+
+- 将开发源码拆分到 `src/`，保留单文件部署。安装依赖后，用 `npm run build` 同步生成 `worker.js` 和 `docs/index.html`，用 `npm test` 检查构建一致性。
+- 「即将到期」改为可展开、收起的时间线。按账号和包名归组，列出未来 15 天每批积分的到期时间和分值。3 天内到期的批次标为紧急，已过期积分不计入合计。
+- 控制台和通知共用到期时间、分组和合计逻辑，兼容秒与毫秒时间戳。
+- 修复单账号响应为空时误判全部签到成功、跨午夜误标次日已完成、导入和改名写入失败时仍提示成功的问题。
+- 上传脚本与控制台共用只更新代码的实现，上传时保留既有绑定。首次部署请使用 Wrangler 或一键部署。
+- 同步更新在线演示和截图，使用模拟账号与积分。
+
+### v3.2.1
+
+- 分开判断聊天检测和签到结果，聊天接口单次返回 401 或 403 不再直接判定令牌失效。当天已经签到并记录积分的账号默认跳过，避免重复请求覆盖成功状态。
+- 调整桌面表格和手机卡片布局，缩短异常提示。GitHub 更新提示只在发现更高版本时出现。
+- 开放定时设置、操作日志、批量操作、账号分组、数据报表、临期首选、Webhook 通知和通知代理。升级时请同步[定时触发器](#定时任务cron)。
 
 ### v3.1.0
 
@@ -428,6 +415,6 @@ Cloudflare Cron **只认 UTC**，换算为 **北京时间 = UTC + 8**。`wrangle
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
-- 当前版本：v3.1.0（`package.json` 的 `version` 与页面 `BUILD` 常量）
-- 本版发布：https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.1.0
+- 当前版本：[v3.3.0（main）](https://github.com/king78big/workbuddy-checkin-live/tree/main)
+- 历史版本：[v3.1.0](https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.1.0)
 - 历史版本：v2.0.0（https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0）

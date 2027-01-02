@@ -1,0 +1,384 @@
+<!-- ================= 演示层 · 仅供 GitHub Pages，所有数据和请求均为本地模拟 ================= -->
+<style>
+#demoTip {display:flex;grid-column:1;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--tx2)}
+@media(max-width:959px){#demoTip{justify-content:center;margin-bottom:8px}}
+#demoReset {color:var(--blue);font:inherit;background:none;padding:4px 0;border:0;cursor:pointer}
+#demoReset:hover {text-decoration:underline}
+#nvModal :is(.nv-tip,.nv-os,.nv-cmd),#traeQrFallback {display:none}
+#nvModal .nv-body::before,#tool-sheet .tool-body:has(#tool-url,#tool-relay)::before {
+  content:"仅模拟保存和测试，不会发出通知。";display:block;color:var(--blue);font-size:13px;margin-bottom:10px
+}
+#tool-sheet .tool-body:has(#tool-start)::before {
+  content:"仅预览定时设置，演示页不会在后台运行。";display:block;color:var(--blue);font-size:13px;margin-bottom:10px
+}
+</style>
+<div id="demoTip">
+  <span>本地演示 · 仅使用模拟数据</span>
+  <button id="demoReset" type="button">重置演示</button>
+</div>
+<script>
+(function(){
+  'use strict';
+  // 正式构建应在 head 中预先声明同样的 CSP。单独拼接演示层时也禁止浏览器发起连接。
+  if(!Array.from(document.head.querySelectorAll('meta[http-equiv]')).some(m=>
+    m.httpEquiv.toLowerCase()==='content-security-policy' && /\bconnect-src\s+'none'/.test(m.content))){
+    const policy=document.createElement('meta');
+    policy.httpEquiv='Content-Security-Policy';
+    policy.content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+    document.head.appendChild(policy);
+  }
+  // 仅保留用户主动打开仓库的链接，不携带演示站点的来源信息。
+  document.querySelectorAll('a[href]').forEach(link=>{ link.referrerPolicy='no-referrer'; });
+  // 独立的数据版本，不读取旧演示保存的账号或通知设置。
+  const DB_KEY = 'wb-demo-db-v2';
+  const platforms = ['trae','wb'];
+  const DAY = 86400000;
+  const stamp = () => new Date(Date.now()+8*3600e3).toISOString().slice(0,19);
+  const bjDate = (offset=0) => new Date(Date.now()+8*3600e3+offset*DAY).toISOString().slice(0,10);
+  const pack = (name,left,days) => ({name,left,days});
+  const sum = (arr,field) => arr.reduce((total,a)=>total+(a[field]||0),0);
+
+  function seed(){
+    const lastRun = stamp(), lastOkDate = bjDate();
+    const db = {
+      accounts:{
+        trae:[
+          { id:'t-demo-1', label:'小满', hasKeys:true, lastState:'checked', lastRun, lastOkDate,
+            lastCredit:120, lastMsg:'签到成功，获得 120 积分', packs:[pack('月度积分包',1240,35)] },
+          { id:'t-demo-2', label:'麦子', hasKeys:true, lastState:'error', lastRun,
+            lastCredit:null, lastMsg:'请求超时，可以补签', packs:[pack('新人体验包',260,45)] }
+        ],
+        wb:[
+          { id:'w-demo-1', label:'小禾', region:'cn', lastState:'checked', lastRun, lastOkDate,
+            streak:12, lastCredit:60, lastMsg:'今日签到 +60 积分',
+            packs:[1,4,6,8,10,12].map(days=>pack('每日签到包',60,days)) },
+          { id:'w-demo-2', label:'阿星', region:'intl', plan:'Pro', lastState:'checked', lastRun, lastOkDate,
+            streak:7, lastCredit:25, lastMsg:'每日活跃奖励已到账', packs:[pack('Pro 月度额度',430,40)] }
+        ]
+      },
+      tools:{
+        start:'08:10', end:'08:10', groups:{}, priority:{enabled:false,days:3},
+        hook:{enabled:false,configured:false,host:''},
+        relay:{enabled:false,available:false,configured:false,host:'',fingerprint:''}
+      },
+      logs:[{at:Date.now(),text:'演示数据已就绪'}],
+      notify:{telegram:true,qq:false},
+      lastNotify:{ts:Date.now(),ok:true,skipped:false},
+      hist:{trae:[],wb:[]}, nextId:3
+    };
+    // 两条曲线都从各自的当前余额倒推，报表与首页使用同一份快照。
+    for(const k of platforms){
+      const accounts = db.accounts[k];
+      for(let i=29;i>0;i--){
+        const accs = accounts.map((a,j)=>({
+          id:a.id, label:a.label,
+          bal:Math.max(0,sum(a.packs,'left')-i*(j+4)+Math.round(Math.sin(i+j)*25))
+        }));
+        const n=accs.length, f=i%11===0?1:0;
+        db.hist[k].push({d:bjDate(-i),accs,n,s:n-f,f,bal:sum(accs,'bal'),gain:(n-f)*(k==='wb'?40:110)});
+      }
+    }
+    return db;
+  }
+
+  function readDemo(){
+    try {
+      const data=JSON.parse(localStorage.getItem(DB_KEY));
+      if(data?.accounts && data.tools && data.hist) return data;
+    } catch {}
+    return seed();
+  }
+  let db=readDemo();
+  function save(text){
+    if(text){
+      db.logs.unshift({at:Date.now(),text});
+      db.logs.length=Math.min(100,db.logs.length);
+    }
+    try { localStorage.setItem(DB_KEY,JSON.stringify(db)); } catch {}
+  }
+  save();
+
+  function list(k){
+    const today=bjDate();
+    return {today,accounts:db.accounts[k].map(a=>{
+      const remain=sum(a.packs,'left');
+      return {...a, ...(k==='trae'?{credits:remain}:{total:remain}),
+        signedToday:a.lastOkDate===today, ranToday:a.lastRun?.slice(0,10)===today};
+    })};
+  }
+
+  function history(days){
+    const today=bjDate(), series={};
+    for(const k of platforms){
+      const rows=list(k).accounts;
+      const accs=rows.map(a=>({id:a.id,label:a.label,bal:sum(a.packs,'left')}));
+      const signed=rows.filter(a=>a.signedToday);
+      const snapshot={d:today,accs,bal:sum(accs,'bal'),gain:sum(signed,'lastCredit'),
+        n:rows.length,s:signed.length,f:rows.filter(a=>a.ranToday&&!a.signedToday).length};
+      db.hist[k]=db.hist[k].filter(r=>r.d!==today).slice(-29).concat(snapshot);
+      series[k]=db.hist[k].slice(-days);
+    }
+    return {today,days,series,notify:db.lastNotify};
+  }
+
+  function preferred(){
+    const out={}, priority=db.tools.priority;
+    if(priority.enabled) for(const k of platforms){
+      const candidates=db.accounts[k].filter(a=>a.lastState!=='error').flatMap(a=>
+        a.packs.filter(p=>p.left>0 && p.days>=0 && p.days<=priority.days).map(p=>({id:a.id,days:p.days})));
+      if(candidates.length) out[k]=candidates.sort((a,b)=>a.days-b.days)[0].id;
+    }
+    return out;
+  }
+  function balance(){
+    const at=Date.now(), result={};
+    for(const k of platforms){
+      const rows=db.accounts[k].map(a=>{
+        const packs=a.packs.map(p=>({...p,exp:at+p.days*DAY}));
+        const days=Math.min(...packs.map(p=>p.days)), lastDays=Math.max(...packs.map(p=>p.days));
+        return {id:a.id,label:a.label,remain:sum(packs,'left'),days,lastDays,packs,
+          expireAt:at+days*DAY,lastExpireAt:at+lastDays*DAY,note:(k==='trae'?'Trae':'WorkBuddy')+' 积分'};
+      });
+      result[k]={unit:'积分',total:sum(rows,'remain'),rows};
+    }
+    return {at,platforms:result,preferred:preferred()};
+  }
+
+  function add(k,region='cn'){
+    const n=db.nextId++;
+    const a={id:k[0]+'-demo-'+n,label:'演示账号 '+n,
+      ...(k==='trae'?{hasKeys:true}:{region,streak:0}),
+      lastState:'pending',lastMsg:'尚未运行',packs:[pack('演示积分包',300,35)]};
+    db.accounts[k].push(a);
+    save('已添加模拟账号');
+    return {ok:true,id:a.id,label:a.label};
+  }
+
+  function checkIn(k,a){
+    if(a.lastOkDate===bjDate()) return {label:a.label,state:'already',msg:'今天已签到'};
+    const credit=k==='trae'?120:a.region==='intl'?25:60;
+    Object.assign(a,{lastOkDate:bjDate(),lastRun:stamp(),lastState:'checked',
+      lastCredit:credit,lastMsg:'签到成功，获得 '+credit+' 积分'});
+    if(k==='wb') a.streak++;
+    a.packs[0].left+=credit;
+    return {label:a.label,state:'checked',credit,msg:a.lastMsg};
+  }
+  function run(k,id){
+    const results=db.accounts[k].filter(a=>!id||a.id===id).map(a=>checkIn(k,a));
+    save((k==='wb'?'WorkBuddy':'Trae')+' 模拟签到完成');
+    return {results};
+  }
+  function edit(key,op,label){
+    const [k,id]=key.split(':');
+    const a=platforms.includes(k)&&db.accounts[k].find(a=>a.id===id);
+    if(!a) return {key,ok:false,msg:'账号不存在'};
+    if(op==='run') return {key,ok:true,msg:checkIn(k,a).msg};
+    if(op==='remove'){
+      db.accounts[k]=db.accounts[k].filter(a=>a.id!==id);
+      delete db.tools.groups[key];
+      return {key,ok:true,msg:'已删除'};
+    }
+    if(op==='rename' && typeof label==='string' && label.trim()){
+      a.label=label.trim().slice(0,40);
+      return {key,ok:true,msg:'已改名'};
+    }
+    return {key,ok:false,msg:'请检查操作和备注'};
+  }
+
+  const error = (message,status=400) => ({__status:status,error:message});
+  function tools(method,b){
+    const t=db.tools;
+    if(method==='GET') return {...t,preferred:preferred()};
+    const enabled=b.enabled===true;
+    switch(b.action){
+      case 'schedule':
+        if(![b.start,b.end].every(v=>/^([01]\d|2[0-3]):[0-5][05]$/.test(v))||b.start>b.end)
+          return error('请按 5 分钟间隔设置同一天的时间');
+        t.start=b.start; t.end=b.end;
+        save('已保存模拟签到时间');
+        break;
+      case 'priority':
+        if(!Number.isInteger(b.days)||b.days<1||b.days>30) return error('请设置 1 至 30 天');
+        t.priority={enabled,days:b.days};
+        save('已更新临期首选');
+        break;
+      case 'group':
+        for(const key of b.keys||[]){
+          if(!platforms.some(k=>db.accounts[k].some(a=>key===k+':'+a.id))) continue;
+          if(b.name) t.groups[key]=String(b.name).slice(0,20);
+          else delete t.groups[key];
+        }
+        save('已更新账号分组');
+        break;
+      case 'batch':{
+        if(!b.items?.length||b.items.length>10) return error('请选择 1 至 10 个账号');
+        if(b.op==='remove' && b.confirm!=='DELETE') return error('请确认删除');
+        const results=b.items.map(item=>edit(item.key,b.op,item.label));
+        save('批量操作完成 '+results.filter(r=>r.ok).length+' / '+results.length);
+        return {results};
+      }
+      case 'hook':
+      case 'relay':{
+        const target=t[b.action];
+        // 只记录开关与配置状态。地址、密钥及其任何片段都不写入演示库。
+        target.enabled=enabled&&!b.clear;
+        target.configured=!b.clear && !!(b.url||target.configured);
+        target.host=target.configured?b.action+'.example.invalid':'';
+        if(b.action==='relay') target.fingerprint=!b.clear&&(b.signingKey||target.fingerprint)?'演示指纹':'';
+        save('已更新模拟通知设置');
+        break;
+      }
+      case 'test':
+      case 'testRelay':
+        save('模拟测试完成，未发送通知');
+        return {ok:true};
+      default: return error('演示模式不支持此操作');
+    }
+    return {...t,preferred:preferred()};
+  }
+
+  const channels=()=>[db.notify.telegram&&'Telegram',db.notify.qq&&'QQ 机器人'].filter(Boolean);
+  function handle(url,method,b){
+    const p=url.pathname;
+    const k=p.startsWith('/trae/')?'trae':'wb';
+    const id=url.searchParams.get('id');
+    switch(p){
+      case '/api/ping': return {ok:true,version:'demo'};
+      case '/api/update/check': return {hasUpdate:false};
+      case '/api/tools': return tools(method,b);
+      case '/api/tools/logs': return {logs:db.logs};
+      case '/trae/api/list':
+      case '/wb/api/list': return list(k);
+      case '/api/history': return history(Math.min(30,Math.max(1,Number(url.searchParams.get('days'))||7)));
+      case '/api/balance': return balance();
+      case '/trae/api/run':
+      case '/wb/api/run': return run(k,id);
+      case '/api/run-all': {
+        const result={trae:run('trae'),wb:run('wb'),notify:{channels:channels(),errors:[]}};
+        db.lastNotify={ts:Date.now(),ok:true,skipped:!channels().length};
+        save();
+        return result;
+      }
+      case '/trae/api/rename':
+      case '/wb/api/rename':
+      case '/trae/api/accounts/remove':
+      case '/wb/api/remove': {
+        const op=p.endsWith('/remove')?'remove':'rename';
+        const r=edit(k+':'+b.id,op,b.label);
+        if(!r.ok) return error(r.msg);
+        save(r.msg+'模拟账号');
+        return r;
+      }
+      case '/api/bancheck':
+      case '/wb/api/bancheck':
+      case '/trae/api/bancheck':
+        db.accounts[k].forEach(a=>{a.banState='ok';a.banCheckedAt=Date.now();});
+        save('模拟账号检测完成');
+        return {ok:true};
+      case '/trae/api/export':
+      case '/wb/api/export': {
+        const rows=db.accounts[k].filter(a=>!id||a.id===id);
+        return {accounts:rows.map(a=>({demo:true,nickname:a.label,domain:'example.invalid'})),
+          meta:rows.map(a=>({id:a.id}))};
+      }
+      case '/trae/api/import-token':
+      case '/wb/api/login/token':
+        return {ok:true,total:1,imported:1,results:[add(k)]};
+      case '/api/notify':
+        if(method==='POST'){
+          db.notify={telegram:b.telegram?.enabled===true,qq:b.qq?.enabled===true};
+          save('已更新模拟通知渠道');
+          return {ok:true,channels:channels()};
+        }
+        return {
+          telegram:{enabled:db.notify.telegram,token:'已配置 · 示例',chatId:'demo-chat'},
+          qq:{enabled:db.notify.qq,appId:'demo-app',secret:'已配置 · 示例',openid:'demo-id'},
+          fromEnv:false
+        };
+      case '/api/notify/test':
+        save('模拟测试完成，未发送通知');
+        return {channels:channels().map(n=>n+'（模拟）'),errors:channels().length?[]:['未启用通知渠道']};
+      default:return error('演示模式不支持此请求',404);
+    }
+  }
+
+  // 没有任何回退到浏览器原始 fetch 的分支，未知路径和外部地址同样在本地结束。
+  window.fetch=async function(input,init={}){
+    const url=new URL(input?.url||input,location.href);
+    let result;
+    try {
+      result=url.origin===location.origin ?
+        handle(url,(init.method||input?.method||'GET').toUpperCase(),JSON.parse(init.body||'{}')):
+        error('演示模式不访问外部地址',403);
+    } catch { result=error('演示参数不正确'); }
+    const {__status=200,...data}=result;
+    return new Response(JSON.stringify(data),{
+      status:__status,headers:{'Content-Type':'application/json; charset=utf-8'}
+    });
+  };
+
+  // 无需密码。用户输入不进入原登录流程，页面只会记住固定的演示标记。
+  document.title='签到控制台 · 本地演示';
+  const pwd=$('#pwd'), loginBtn=$('#loginbtn');
+  pwd.value=''; pwd.readOnly=true; pwd.hidden=true; pwd.type='text'; pwd.autocomplete='off';
+  $('label[for="pwd"]').hidden=true;
+  $('#loginView .sub').textContent='Trae + WorkBuddy · 本地演示';
+  $('#loginView .hint').textContent='无需登录，请勿输入真实密码或令牌。所有操作都在浏览器内模拟。';
+  loginBtn.textContent='进入演示';
+  const startDemo=window.login;
+  window.login=()=>startDemo('demo').finally(()=>{ loginBtn.textContent='进入演示'; });
+  loginBtn.onclick=window.login;
+  $('#logout').textContent='退出演示';
+  $('.hero .eyebrow').replaceWith($('#demoTip'));
+  $('#demoReset').onclick=()=>{
+    if(!confirm('将本机演示数据恢复到初始状态？')) return;
+    db=seed();
+    save();
+    location.reload();
+  };
+
+  function sampleOnly(input,value){
+    input.readOnly=true;
+    input.autocomplete='off';
+    input.value=value;
+  }
+  sampleOnly($('#traeQrUrl'),'');
+  for(const [selector,k,region] of [['#traeQr','trae'],['#wbQr','wb','cn'],['#wbQrIntl','wb','intl']]){
+    const status=$('#'+k+'QrStatus');
+    status.textContent='点添加账号即可体验，无需扫码。';
+    $(selector).onclick=()=>{
+      const row=add(k,region);
+      status.textContent='已添加「'+row.label+'」';
+      return window.load(k);
+    };
+  }
+  for(const k of platforms){
+    const field=$('#'+k+'TokText');
+    field.previousElementSibling.textContent='仅导入下方示例，不接收真实令牌。';
+    const example=k==='wb'?'{"access_token":"demo-only"}':'{"refreshToken":"demo-only"}';
+    sampleOnly(field,example);
+    $('#'+k+'TokStatus').textContent='每次导入会添加一个模拟账号。';
+    const button=$(k==='wb'?'#wbTokSave':'#traeTokImport');
+    button.addEventListener('click',()=>{field.value=example;},true);
+    field.placeholder=example;
+  }
+  $('#traeQrFallback').nextElementSibling.textContent='演示账号仅保存在当前浏览器。';
+  $('#wbQrStatus').nextElementSibling.textContent='国内版与国际版均使用模拟数据。';
+  for(const id of ['tgToken','tgChat','qqAppId','qqOpenid','qqSecret']) sampleOnly($('#'+id),'');
+  $('#nvTest').textContent='模拟测试';
+  $('#exportBtn').title='导出不含凭据的演示数据';
+  // 管理面板会在打开、保存、清除时重建表单，只读示例随之更新。
+  new MutationObserver(()=>{
+    for(const [id,k] of [['tool-url','hook'],['tool-relay','relay']]){
+      const field=$('#'+id);
+      if(field) sampleOnly(field,db.tools[k].configured?'':'https://'+k+'.example.invalid/demo');
+    }
+    const secret=$('#tool-key');
+    if(secret) sampleOnly(secret,db.tools.relay.configured?'':'local-example-only'.repeat(2));
+    const message=$('#tool-sheet .tool-feedback');
+    if(message?.textContent==='测试通知已发送') message.textContent='模拟测试完成，未发送通知';
+  }).observe($('#tool-sheet'),{childList:true,subtree:true});
+
+  try { if(localStorage.getItem(PWD_KEY)==='demo') window.login(); } catch {}
+})();
+</script>
