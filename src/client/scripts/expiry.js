@@ -11,7 +11,7 @@ function dueStep(entry) {
   const tone = days <= EXPIRY_URGENT_DAYS ? " is-urgent" : days <= 7 ? " is-near" : "";
   const time = estimated ? "" : "<time>" + bjTime(until) + "</time>";
   const date = (estimated ? "约 " : "") + fmtMdLocal(until);
-  const left = remaining < 60000 ? "不足 1 分钟" : "剩 " + shortDays(remaining);
+  const left = (remaining < 60000 ? "" : "剩 ") + shortDays(remaining);
   return `<li class="due-step${tone}">
     <span class="due-date">${date}${time}</span>
     <span class="due-rail" aria-hidden="true"></span>

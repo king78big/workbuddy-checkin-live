@@ -38,17 +38,7 @@
   var open = document.getElementById("notifyOpen");
   if (open) open.onclick = nvOpen;
 
-  var close = document.getElementById("nvClose");
-  if (close)
-    close.onclick = function () {
-      document.getElementById("nvModal").hidden = true;
-    };
-
-  var mask = document.getElementById("nvModal");
-  if (mask)
-    mask.addEventListener("click", function (ev) {
-      if (ev.target === this) this.hidden = true;
-    });
+  $("#nvClose").onclick = () => $("#nvModal").close();
 
   document.querySelectorAll(".nv-copy[data-copy]").forEach(function (b) {
     b.onclick = function () {

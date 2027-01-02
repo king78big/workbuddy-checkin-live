@@ -1,12 +1,3 @@
-// 同一页面只运行一个签到批次。平台按钮和全部签到共享忙碌状态及结果汇总。
-function runOne(platform) {
-  return submitCheckin(platform);
-}
-
-function runAll() {
-  return submitCheckin();
-}
-
 function checkinFeedback(text, warning = false) {
   const node = $("#checkinFeedback");
   node.hidden = !text;
@@ -16,11 +7,10 @@ function checkinFeedback(text, warning = false) {
 
 async function submitCheckin(platform) {
   if (state.checking || !state.tok) return;
-  const active = platform ? $('[data-run="' + platform + '"]') : $("#runAll");
-  const buttons = [...document.querySelectorAll("#runAll, [data-run]")];
-  const title = active.textContent;
+  const active = $("#runAll");
+  const buttons = document.querySelectorAll("#runAll, [data-tab]");
   const targets = platform ? [platform] : ["trae", "wb"];
-  const session = state.tok;
+  const session = state.data;
   state.checking = true;
   for (const button of buttons) button.disabled = true;
   active.textContent = "签到中…";
@@ -29,7 +19,7 @@ async function submitCheckin(platform) {
   try {
     const path = platform ? API_URL.run[platform] : "/api/run-all";
     const report = await api(path, { method: "POST", body: "{}" });
-    if (session !== state.tok) return;
+    if (session !== state.data) return;
     let signed = 0;
     let completed = 0;
     const problems = [];
@@ -59,10 +49,10 @@ async function submitCheckin(platform) {
     if (platform) await load(platform);
     else await loadAll();
   } catch (error) {
-    if (session === state.tok) checkinFeedback(error.message || "签到未完成，请稍后重试", true);
+    if (session === state.data) checkinFeedback(error.message || "签到未完成，请稍后重试", true);
   } finally {
     state.checking = false;
-    active.textContent = title;
+    choosePlatform(state.tab);
     for (const button of buttons) button.disabled = false;
   }
 }

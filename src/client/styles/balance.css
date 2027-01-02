@@ -1,298 +1,131 @@
-/* ================= 余额卡 ================= */
-.bal-top {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
+/* 单个账号的积分明细 */
+#balanceTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.bal-chip {
-  flex: 1 1 150px;
-  background: var(--card2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-row);
-  padding: 13px 15px;
-  transition: 0.18s;
-}
-.bal-chip .bk {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx3);
-}
-.bal-chip .bv {
-  font-family: var(--mono);
-  font-size: 24px;
-  font-weight: 700;
+#balanceDetail {
+  container-type: inline-size;
   font-variant-numeric: tabular-nums;
-  margin-top: 3px;
-  letter-spacing: -0.02em;
+  color: var(--tx);
 }
-.bal-chip .bs {
-  font-size: 9.5px;
-  color: var(--tx3);
-  font-family: var(--mono);
-}
-.bal-scroll {
-  max-height: 260px;
-  overflow-y: auto;
-  border-top: 1px solid var(--line);
-  margin-top: 12px;
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
-}
-.bal-scroll::-webkit-scrollbar {
-  width: 8px;
-}
-.bal-scroll::-webkit-scrollbar-thumb {
-  background: var(--line-2);
-  border-radius: 99px;
-}
-.bal-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.bal-item {
-  border-bottom: 1px solid var(--line);
-}
-.bal-item:last-child {
-  border-bottom: 0;
-}
-.bal-row {
+.credit-summary {
   display: grid;
-  grid-template-columns: 66px minmax(0, 1fr) 104px 64px;
-  gap: 9px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
   align-items: center;
-  padding: 11px 6px;
-  font-size: 13px;
-  cursor: pointer;
-  border-radius: 10px;
-  transition: background 0.15s;
+  gap: 20px;
+  padding-block: 4px;
 }
-.bal-row:hover {
-  background: var(--card2);
-}
-.bal-pf {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--tx3);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bal-nm {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.credit-current {
+  display: grid;
+  gap: 5px;
   min-width: 0;
 }
-.bal-rt {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  text-align: right;
-  white-space: nowrap;
-  font-size: 15px;
-}
-.bal-rt small {
-  font-size: 9.5px;
-  color: var(--tx3);
-  font-weight: 600;
-  margin-left: 3px;
-  letter-spacing: 0;
-}
-.bal-ex {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.bal-ex.warn {
-  color: var(--orange-ink);
-}
-.bal-ex.bad {
-  color: var(--red);
-}
-.bal-sum {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  padding: 2px 0 6px;
-}
-.bal-det {
-  padding: 0 6px 12px 6px;
-  display: grid;
-  gap: 3px;
-}
-.bal-pack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 76px;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
+.credit-current > span,
+.credit-current > small,
+.credit-head,
+.credit-empty,
+.credit-trend figcaption {
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--tx2);
 }
-.bal-pack b {
-  color: var(--tx);
-  font-weight: 700;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.bal-pack span:last-child {
-  text-align: right;
-}
-@media (max-width: 600px) {
-  .bal-row {
-    grid-template-columns: 46px minmax(0, 1fr) 72px 54px;
-    gap: 5px;
-    font-size: 12px;
-  }
-  .bal-rt {
-    font-size: 13.5px;
-  }
-}
-
-/* ================= 趋势卡 ================= */
-.trend-grid {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-}
-.tcell {
-  background: var(--card2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-row);
-  padding: 16px;
-  min-width: 0;
-}
-.tcell .th {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-.tcell .tn {
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-  color: var(--tx);
-}
-.tcell .tv {
-  font-family: var(--mono);
-  font-size: 22px;
-  font-weight: 700;
+.credit-current strong {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
   line-height: 1.15;
-  color: var(--tx);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  margin-top: 4px;
+  overflow-wrap: anywhere;
 }
-.tcell .tv .u {
-  font-size: 10.5px;
-  color: var(--tx3);
-  font-weight: 600;
-  margin-left: 4px;
-  letter-spacing: 0;
+.credit-trend {
+  min-width: 0;
+  margin: 0;
 }
-.tcell .tsub {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  margin-top: 4px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-.tcell svg.spark {
+.credit-trend svg {
   display: block;
   width: 100%;
-  height: 50px;
-  margin-top: 10px;
+  height: 60px;
   color: var(--blue);
 }
-.tcell .taxis {
+.credit-trend figcaption {
   display: flex;
   justify-content: space-between;
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--tx3);
-  margin-top: 5px;
-  font-variant-numeric: tabular-nums;
+  margin-top: 8px;
+  font-size: 11px;
 }
-.tpill {
-  display: inline-flex;
+.credit-empty {
+  margin-top: 16px;
+}
+.credit-batches {
+  margin-top: 18px;
+}
+.credit-head,
+.credit-batches li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 145px minmax(62px, 19%);
   align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 10px;
-  background: var(--green-bg);
-  color: var(--green-ink);
-  white-space: nowrap;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
 }
-.tpill.idle {
-  background: var(--seg-bg);
-  color: var(--tx2);
+.credit-head {
+  padding-block: 8px;
 }
-.tempty {
-  padding: 18px;
-  text-align: center;
-  color: var(--tx2);
-  font-size: 12.5px;
+.credit-head :last-child,
+.credit-batches b {
+  text-align: right;
 }
-.tcell.acc .th {
-  justify-content: flex-start;
-  gap: 8px;
+.credit-batches ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.tcell.acc .tpf {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--seg-bg);
-  color: currentColor;
-  flex: 0 0 auto;
+.credit-batches li {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.tcell.acc .tname {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--tx);
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.credit-batches li:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
 }
-.tcell.acc .tv {
-  font-size: 20px;
-}
-.tcell.acc .tsub {
-  font-size: 10px;
-}
-.tcell .taccs {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 9px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--line);
-}
-.tcell .tacct {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 11.5px;
-  color: var(--tx2);
-}
-.tcell .tacct b {
-  color: var(--tx);
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
+.credit-batches b {
+  font-size: 14px;
   font-weight: 600;
 }
+.credit-date {
+  color: var(--tx2);
+}
+@container (max-width: 395px) {
+  .credit-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .credit-current {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+  .credit-current strong {
+    grid-area: 2 / 1 / 3 / 3;
+    font-size: 28px;
+  }
+  .credit-trend svg {
+    height: 48px;
+  }
+  .credit-head,
+  .credit-batches li {
+    grid-template-columns: minmax(0, 1fr) minmax(58px, 28%);
+    gap: 3px 10px;
+  }
+  .credit-head span:first-child {
+    display: none;
+  }
+  .credit-date {
+    grid-area: 2 / 1;
+    font-size: 11.5px;
+  }
+  .credit-batches b {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+.credit-empty.bad { color: var(--red); }
+.credit-empty.warn { color: var(--orange-ink); }

@@ -3,23 +3,24 @@ var exRows = []; // [{pf, id, label, sub}]
 
 function exOpen() {
   exBind();
-  $("#exModal").hidden = false;
+  $("#exModal").showModal();
   exMsg("");
   exReload();
 }
 
 function exClose() {
-  $("#exModal").hidden = true;
+  $("#exModal").close();
 }
 
 function exMsg(t, isErr) {
   var el = $("#exMsg");
   if (!el) return;
   el.textContent = t || "";
-  el.style.color = isErr ? "var(--bad)" : "var(--dim)";
+  el.style.color = isErr ? "var(--red)" : "var(--tx2)";
 }
 
 function exReload() {
+  const session = state.data;
   $("#exList").innerHTML = '<div class="ex-empty">加载中…</div>';
   // 只拉列表（/api/list 很轻），真正导出时才去解密，避免一开弹窗就把全部令牌拉出来
   Promise.all([
@@ -31,6 +32,7 @@ function exReload() {
     }),
   ])
     .then(function (res) {
+      if (session !== state.data || !$("#exModal").open) return;
       var rows = [];
       var t = res[0],
         w = res[1];

@@ -1,6 +1,6 @@
 function api(path, opts) {
   opts = opts || {};
-  const session = state.tok;
+  const session = state.data;
   return fetch(path, {
     method: opts.method || "GET",
     body: opts.body,
@@ -13,7 +13,7 @@ function api(path, opts) {
         return { error: "响应无法解析" };
       })
       .then(function (data) {
-        if (opts.signal?.aborted || state.tok !== session) throw new Error("登录状态已变化");
+        if (opts.signal?.aborted || state.data !== session) throw new Error("登录状态已变化");
         if (res.status === 401) {
           var msg = data.error || "登录已失效，请重新登录";
           logout(msg);
@@ -84,21 +84,27 @@ function logout(msg) {
   state.tok = "";
   state.data = { trae: null, wb: null };
   try { localStorage.removeItem(PWD_KEY); } catch {}
-  if (trendTimer) clearTimeout(trendTimer);
   state.balLast = state.trendLast = state.balRows = null;
-  state.balOpen = {};
+  state.balTotal = state.today = state.forcedBalance = null;
+  state.trendPending = state.trendDay = null;
+  state.trendFetchedAt = 0;
   state.dueCollapsed = state.dueExpanded = false;
   renderExpiry(null);
   checkinFeedback("");
-  for (const selector of ["#balTop", "#balList", "#trendGrid"]) $(selector).replaceChildren();
-  $("#statGainChip").hidden = $("#statBan").hidden = true;
-  $("#tool-sheet")?.close();
-  $("#exModal").hidden = $("#nvModal").hidden = true;
+  document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+  for (const selector of ["#balTop", "#accountList", "#balanceDetail", "#exList"]) $(selector).replaceChildren();
+  $("#accountList")._accountMarkup = "";
+  $("#balanceTitle").textContent = "积分明细";
+  $("#manageFeedback").textContent = "";
+  $("#balMeta").textContent = "刷新";
+  for (const field of document.querySelectorAll("#nvModal input, #pwd")) {
+    if (field.type === "checkbox") field.checked = false;
+    else field.value = "";
+  }
   exRows = [];
-  $("#pwd").value = "";
-  $("#list-trae").innerHTML = '<div class="empty">加载中…</div>';
-  $("#list-wb").innerHTML = '<div class="empty">加载中…</div>';
-  $("#statAll").textContent = "—";
+  renderUpdate(null);
+  choosePlatform("all");
+  renderStat();
   showErr("trae", "");
   showErr("wb", "");
   setLoginErr(msg || "");

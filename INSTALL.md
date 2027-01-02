@@ -1,238 +1,135 @@
-# 安装文档
+# 安装与使用
 
-从零把这套签到跑到自己的 Cloudflare 账号上。
+[返回首页](README.md) · [首次部署](#首次部署) · [添加账号](#添加账号) · [设置自动签到](#设置自动签到) · [升级与回滚](#升级与回滚) · [排查问题](#排查问题) · [接口速查](#接口速查)
 
-装完之后：**Trae 和 WorkBuddy 两个平台**自动签到、签到完给你发消息、页面上能看到每个账号剩多少积分、什么时候到期。
+部署前请阅读[免责协议](README.md#免责协议)。演示页只用模拟数据，自己的账号请添加到自己部署的 Worker。
 
-> **使用前先读 [README 的免责协议](README.md#免责协议)。**
->
-> 如果不会安装：下载一个 WorkBuddy，用 DeepSeek 最新模型，把本仓库链接丢给它，让它按本文档帮你装。
+## 首次部署
 
----
-
-## 前置准备
-
-- 一个 Cloudflare 账号（免费版够用，Workers 免费额度每天 10 万次请求）
-- 你想托管的那几个平台的登录方式（Trae 用抖音、WorkBuddy 国内版用微信、国际版用官网账号，也可以用令牌登录）
-- 一个密码管理器：`MASTER_KEY` 与 `ADMIN_TOKEN` 丢了都只能重置，没有找回途径
-- 一键部署需要浏览器登录 Cloudflare；方式一需要能装 `wrangler`；方式二需要 Node.js
-
----
-
-## 一键部署（首选）
+准备一个 Cloudflare 账号。仓库根目录的 `worker.js` 已经打包好，直接部署即可。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-点按钮部署 `main`（当前 v3.3.2）→ 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后配置 `CRON_SECRET` 用于历史快照和外部调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
+点击按钮，用 `main` 分支创建 Worker。部署后在 Cloudflare 检查下表中的设置。若更改了 Worker 名称，`SELF` 也要指向新名称。
 
-首次使用前检查 `KV` 绑定。将 `SELF` 服务绑定指向自己的 Worker，`SELF_ORIGIN` 可以留空。未配置 `SELF` 时，备用地址只能填写自己部署的 Worker HTTPS 地址。
+| 名称 | 类型 | 如何填写 |
+| --- | --- | --- |
+| `ADMIN_TOKEN` | Secret | 控制台登录密码，同时用于管理接口。建议单独生成至少 16 位随机密码 |
+| `MASTER_KEY` | Secret | 用于加密账号和通知配置。使用下方命令生成并妥善备份 |
+| `KV` | KV 绑定 | 两个平台共用一个命名空间。新装时可自动创建，升级时继续用原命名空间 |
+| `SELF` | 服务绑定 | 指向当前 Worker，用于分派签到、查询余额和写快照 |
+| `SELF_ORIGIN` | 可选文本变量 | 已绑定 `SELF` 时留空。没有服务绑定时，只能填写自己的 Worker HTTPS 地址 |
+| `CRON_SECRET` | 可选 Secret | 外部调用 `/cron` 或 `/api/snapshot` 时使用独立随机密钥。内置定时签到和快照可独立运行 |
 
----
+在本机用 Node.js 生成一次 `MASTER_KEY`，结果为 32 字节随机值的 Base64 编码。**已有部署请沿用原密钥。** 丢失密钥后，已有记录将无法解密。
 
-## 方式一：`wrangler deploy --no-bundle`（手动）
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
 
-`wrangler.toml` 已声明唯一的 `KV` 绑定（id 留空，部署时自动创建）与 `[vars]`、Cron。把 `name` 和 `SELF` 绑定的 `service` 改为同一个 Worker 名，设置好 `SELF` 后可将 `SELF_ORIGIN` 留空。
+### 使用 Wrangler 手动部署
 
-```bash
-npm i -g wrangler
+在项目根目录打开 `wrangler.toml`，把 `name` 与 `SELF` 的 `service` 设成同一个 Worker 名。使用已有 KV 时，把命名空间 ID 填入 `[[kv_namespaces]]` 下的 `id`。
+
+```sh
+npm install --global wrangler
 wrangler login
-# KV id 留空即可，Cloudflare 会自动创建命名空间并绑定；
-# 如需手动指定：wrangler kv namespace create KV，再把返回 id 填进 wrangler.toml
 wrangler secret put ADMIN_TOKEN
 wrangler secret put MASTER_KEY
-wrangler secret put CRON_SECRET
-# 仅启用 GitHub 双通道时需要
-# wrangler secret put GH_PAT
 wrangler deploy --no-bundle
 ```
 
-> **`--no-bundle` 必须加**：`worker.js` 已经是打包产物，再让 esbuild 处理一遍只会引入风险。
+需要外部定时调用时再运行 `wrangler secret put CRON_SECRET`。密钥通过交互提示输入，不要写入源码或 `wrangler.toml`。
 
----
+## 添加账号
 
-## 方式二 · 用 `wb_deploy.mjs` 升级已有 Worker
+打开自己的 Worker 地址，用 `ADMIN_TOKEN` 登录。点「添加账号」，选择平台和登录方式。
 
-此命令只替换代码，保留现有 KV、Secret、服务绑定和定时触发器。首次部署或需要更改配置时请使用方式一。升级前核对自己的 Worker 名称，确认已在运行本项目。
+| 平台 | 操作 |
+| --- | --- |
+| Trae | 点「打开官方登录页」，用抖音扫码。浏览器跳到 `127.0.0.1` 后，即使本地页面打不开，也可以将完整回调链接粘回弹窗。未自动提交时点「绑定账号」 |
+| WorkBuddy 国内版 | 点「国内版登录」，在官方页面用微信扫码确认 |
+| WorkBuddy 国际版 | 点「国际版登录」，在国际站登录对应账号 |
+| 已有账号数据 | 在同一弹窗展开「导入令牌」。Trae 支持 `refreshToken` 或完整 JSON，WorkBuddy 支持单个 JSON 对象、数组或 `auth_raw`。只有 `access_token` 时，过期后需重新登录 |
 
-| 环境变量 | 要求 | 用途 |
-| --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 必填 | 读取和更新 Worker 代码。通过本地环境安全注入，无需写入源码 |
-| `CLOUDFLARE_ACCOUNT_ID` | 必填 | Cloudflare 账户 ID |
-| `CF_SCRIPT_NAME` | 可选 | 目标 Worker 名，默认 `workbuddy-checkin` |
+在账号列表选择「全部」，点顶部「全部签到」验证结果。切换到「Trae」或「WorkBuddy」时，顶部按钮随之改变，只签到所选平台。点账号行的**剩余积分**查看趋势和明细。余额默认缓存 5 分钟，查询缺失时只汇总已知余额。
 
-在项目根目录先运行 `node wb_deploy.mjs --check`，离线检查包版本和目标名称。确认无误后运行 `node wb_deploy.mjs`。如果线上代码已经一致，脚本会跳过上传。上传后会重新读取线上代码并核对内容。失败时返回非零退出码。
+**WorkBuddy 重新登录**时，在原账号行点「重新登录」，用原区域的同一账号完成官方登录。匹配成功会保留备注、分组和签到历史。若扫错账号，原记录不变。确认当天还未完成时，可选中「WorkBuddy」再点顶部签到按钮。
 
----
-
-## 生成密钥
-
-生成 `MASTER_KEY`（浏览器按 F12 → Console → 粘贴执行）：
-
-```js
-btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-```
-
-输出一定是 **44 个字符、以 `=` 结尾**。把它存进密码管理器。
-
-- `MASTER_KEY`：加密所有账号令牌的钥匙，**丢失 = 全部重新扫码，泄露 = 别人解得开你的令牌**。
-- `ADMIN_TOKEN`：控制台登录密码 + 管理接口鉴权，自行设置，建议 16 位以上，别和别的服务共用。
-- `CRON_SECRET`：给 `/cron` 和 `/api/snapshot` 单独设置的随机密钥。未配置时这两个接口会返回 500，内置定时签到仍可运行，并直接写入历史快照。
-
----
-
-## 登录并添加账号
-
-打开你的 Worker 域名（`https://<名字>.<子域>.workers.dev`），输入 `ADMIN_TOKEN` 登录。
-
-### Trae（抖音扫码）
-
-点「添加账号」→ 抖音扫码确认 → 浏览器会跳到一个打不开的 `127.0.0.1` 页面（正常）→ 复制地址栏**整段链接** → 回控制台粘到「扫码登录 · Trae」的输入框（粘贴即生效）。
-
-> 粘的是扫码之后那个 `127.0.0.1:xxxx/...` 的地址，不是前面授权页的地址。
-
-### WorkBuddy（国内版和国际版）
-
-国内版点「添加账号（国内版）」，在官方登录页用微信扫码确认。国际版点「添加账号（国际版）」，使用 WorkBuddy 国际站账号登录。登录完成后，账号会自动保存。
-
-> 官方登录页禁止被内嵌，所以开的是新窗口。
-
-### 已有账号需要重新登录
-
-点余额行或 WorkBuddy 账号行的「重新登录」，通过官方页面登录原账号。系统会核对区域和官方账号 ID，并保留备注、分组与已有签到记录。身份不符时原记录不变。完成登录后检查当日状态，若尚未签到可点「全部签到」。
-
-部分账号余额不可用时，首页会显示其余账号的小计和缺失数量。账号行的「上次记录」仅供参考。后台查询遇到明确的续期拒绝会暂停 30 分钟，期间仍按设定时间执行签到。
-
-### WorkBuddy（不想扫码时用令牌登录）
-
-扫码要动手机、二维码还有 5–6 分钟时限；批量导入或手机不在手边时，改用 WorkBuddy 面板的「**令牌登录 · WorkBuddy**」卡片。
-
-1. 先在官网登录（国内版 `copilot.tencent.com`，国际版 `www.workbuddy.ai`），拿到 `access_token` / `refresh_token`。
-2. 把 token 的 JSON 整段粘进卡片里的文本框。
-3. 点「导入账号」，等状态提示逐个报结果（`✅ 新增` / `✅ 已更新` / `❌ 原因`）。
-
-支持的粘法：
-
-- 单个对象：`{"access_token":"...","refresh_token":"..."}`
-- 对象数组：`[{...},{...}]`，一次导入多个账号
-- Chrome 扩展导出的整段 `auth_raw` 原样 JSON（含 `auth.auth` / `account` 嵌套）
-- 不是合法 JSON 也行，会按换行 / 逗号 / 分号切开逐段尝试
-- 只有 `access_token`、没有 `refresh_token` 也能录入
-
-导入成功后会自动清掉余额缓存并刷新列表和趋势图，不用手动刷新页面。
-
-> 有 `refresh_token` 的账号是 refresh 模式，Worker 会尝试自动续期。只有 `access_token` 的是 token 模式，过期后要重新登录。
-
----
+在「管理」里可点「检测 Trae」或「检测 WorkBuddy」检查账号状态。「导出账号」生成的文件可能含登录凭据和设备密钥，请私下保管。公共设备使用完毕后点「管理 → 退出登录」。
 
 ## 设置自动签到
 
-在 Cloudflare 的 Worker → Settings → Triggers → Cron Triggers 确认触发器为 `*/5 * * * *`。Worker 每 5 分钟核对一次时间，在控制台底部「管理工具 → 定时设置」中指定实际签到时间。
+确认 Cloudflare 上的 Cron 触发器为 `*/5 * * * *`。Worker 每 5 分钟核对一次时间，实际签到时刻在「管理 → 定时设置」中填写。使用北京时间，起止时间须在同一天，按 5 分钟递增。
 
-默认开始和结束时间都是北京时间 08:10，每天只签一次。若希望失败后自动补签，可把结束时间改为当天 09:00，届时只重试未完成的账号。起止时间以 5 分钟为单位，不能跨天。外部调用 `/cron` 不受面板时间限制。
+| 开始 | 结束 | 执行方式 |
+| --- | --- | --- |
+| 08:10 | 08:10 | 默认设置，每天签到一次 |
+| 08:10 | 09:00 | 08:10 签到，09:00 对当天未完成的账号再试一次 |
 
----
+当天已完成并记录积分的账号默认跳过。全部完成后，重复执行不会再次发送签到汇总。外部调用 `/cron` 不受上述时间限制。
 
-## 配置通知（可选但强烈建议）
+如果还要触发自己的 GitHub Actions，在 Worker 中设置 `GH_REPO`、`GH_WORKFLOW`、`GH_REF` 和 Secret `GH_PAT`。只在每天开始时自动触发，补签时不重复派发。
 
-点控制台顶部「通知」可配置 Telegram 和 QQ，两种通道可同时开启。需要把签到统计摘要发往自己的服务，可在「管理工具」单独配置并测试「Webhook 通知」或「通知代理」。
+## 通知与日志
 
-**Telegram**
-1. 找 [@BotFather](https://t.me/BotFather) 发 `/newbot`，拿到 Bot Token
-2. 给你的 bot 发一条消息，然后访问 `https://api.telegram.org/bot<TOKEN>/getUpdates`，取 `chat.id`
+打开「管理 → 通知设置」配置并测试通知。Telegram 需要 Bot Token 和 Chat ID，QQ 机器人需要 AppID、Secret 和私聊 OpenID。Webhook 和通知代理可把统计摘要发给自己的 HTTPS 服务，通知代理也支持 `NOTIFY_RELAY` 服务绑定。
 
-**QQ 机器人**
-需要 AppID、Secret、openid（C2C 私聊）。
-
-填完点「测试」，收到就说明通了。配置用 `MASTER_KEY` 加密后存在 KV 的 `notify:config`，不落明文。
-
-> QQ 官方机器人有主动消息配额，配额用完那条推不出去。看重「每天必达」就让 Telegram 当主通道。
-
----
-
-## 验证装好了
-
-把 `<域名>` 和 `<密码>` 换掉：
-
-```bash
-# 1. 服务活着吗
-curl -H "X-Admin-Token: <密码>" https://<域名>/api/ping
-
-# 2. 余额能不能拿到（第一次会慢 1-3 秒，要真去两个平台查）
-curl -H "X-Admin-Token: <密码>" "https://<域名>/api/balance?force=1"
-
-# 3. 手动触发全部签到，后台写入快照
-curl -X POST -H "X-Admin-Token: <密码>" https://<域名>/api/run-all
-
-# 4. 看历史
-curl -H "X-Admin-Token: <密码>" "https://<域名>/api/history?days=7"
-```
-
-第 2 步返回里每个平台的 `total` 应该和页面顶部的合计一致。第 4 步的 `notify` 里能看到上次通知的时间和 `ok`。
-
-**验证定时签到**时，等下一个尚未完成签到的日期到达开始时间，查看「管理工具 → 操作日志」。已开启通知时，还可检查 `/api/history` 中的 `notify.ts` 和 `notify.ok`。当天已全部完成后，不会重复发送签到通知。
-
-如果走的是令牌登录，也可以直接用接口确认粘的 token 能不能用：
-
-```bash
-curl -X POST -H "X-Admin-Token: <密码>" -H "Content-Type: application/json" \
-  -d '{"text":"{\"access_token\":\"...\",\"refresh_token\":\"...\"}"}' \
-  https://<域名>/wb/api/login/token
-```
-
-返回 `{ok, imported, total, results}`，`results` 里每个账号都带 `ok` / `msg` / `label` / `region` / `dup`。
-
----
+到下一个执行时间后，在「管理 → 操作日志」中检查结果。日志保留 60 天，最多显示最近 100 条。签到历史最多保存 120 天的快照，未采集的日期会留空。
 
 ## 升级与回滚
 
-### 回滚
+**先确认原有 `KV` 和 `MASTER_KEY`，再更新代码。** 旧版升级还应确认 Cron 为 `*/5 * * * *`。只更新代码不会同步绑定和触发器。
 
-Worker 支持版本回滚，不需要另存旧文件：
+| 方式 | 适用场景与操作 |
+| --- | --- |
+| Wrangler | 需要同步配置时，保留原来的绑定和变量，获取新版 `worker.js` 后运行 `wrangler deploy --no-bundle` |
+| 本地脚本 | 已部署本项目，只替换代码。通过本机环境提供 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 和目标 `CF_SCRIPT_NAME`。先运行 `node wb_deploy.mjs --check` 离线核对版本和目标，再运行 `node wb_deploy.mjs` 上传并验证 |
+| 控制台更新 | 如果要从控制台更新，给 Worker 配置 Secret `CF_API_TOKEN` 和变量 `CF_ACCOUNT_ID`、`CF_SCRIPT_NAME`。默认从本仓库 `main` 检查更高版本，可用 `UPDATE_REPO` 和 `UPDATE_BRANCH` 指定自己的来源 |
 
-```bash
-wrangler versions list     # 找到要回退的版本 ID
-wrangler rollback <version-id>
-```
+两种代码更新方式的 `CF_SCRIPT_NAME` 默认为 `workbuddy-checkin`。自定义名称时请显式填写。自己修改了 `src/` 时，请先按[开发指南](CONTRIBUTING.md)构建和测试。
 
-也可在 Cloudflare 控制台 Worker → Deployments → 选历史版本 → Rollback。
+回滚可在 Cloudflare 的 Worker → Deployments 中选择旧版本，或先用 `wrangler versions list` 查找版本，再运行 `wrangler rollback <version-id>`。代码回滚不会恢复已删除的账号数据。
 
-### 升级
+## 排查问题
 
-从 `main` 获取新版 `worker.js`，保留原有的 `KV` 绑定、`MASTER_KEY` 和自己的部署配置。建议用 Wrangler 重新部署。
+| 现象 | 先检查什么 |
+| --- | --- |
+| 升级后账号消失或全部无法读取 | 核对 `KV` 指向原命名空间、`MASTER_KEY` 沿用原值。先不要删除账号 |
+| 单个账号提示登录异常 | 聊天检测单次返回 401 或 403 不足以判断签到失败。查看本次签到结果，确认要求重新登录时再完成官方授权 |
+| WorkBuddy 暂时没有余额 | 明确需要重新授权时，自动余额查询会暂停 30 分钟，定时签到仍会执行。检查原账号登录状态和 `SELF` 绑定 |
+| 没收到通知 | 先查当天是否已完成，再核对定时设置、操作日志和对应渠道的测试结果 |
+| 趋势为空 | 添加账号后需要积累快照。检查 `/api/history`、KV 写入情况和自调用绑定 |
 
-```bash
-wrangler deploy --no-bundle
-```
+## 接口速查
 
-> 仓库中的 `worker.js` 可以直接部署。若自行修改了 `src/`，请在部署前依次运行 `npm ci` 安装依赖、`npm run build` 生成 `worker.js` 和 `docs/index.html`、`npm test` 检查构建一致性。详见[开发指南](CONTRIBUTING.md)。
+管理接口使用请求头 `X-Admin-Token`。定时接口使用 `X-Cron-Secret`。密钥不要放进网址。除特别标记外，下表均为管理接口。
 
-升级至 **v3.3.2** 时还要检查[定时触发器](#设置自动签到)，将旧表达式替换成 `*/5 * * * *`。如果只更新了 Worker 代码，请在 Cloudflare 控制台同步修改触发器。
+| 方法和路径 | 用途 |
+| --- | --- |
+| `GET /api/ping` | 检查服务与管理密码 |
+| `POST /api/run-all` | 全部签到，默认跳过已完成账号。支持 `?force=1` |
+| `GET /api/balance` | 获取余额，`?force=1` 强制刷新 |
+| `GET /api/history?days=7` | 读取历史快照和最近通知状态 |
+| `GET /cron` | 定时接口，触发签到并写快照 |
+| `POST /api/snapshot` | 定时接口，只写快照 |
+| `GET /api/tools`、`POST /api/tools` | 读取或更改管理设置，执行批量操作 |
+| `GET /api/tools/logs` | 最近的操作日志 |
+| `GET /api/notify`、`POST /api/notify` | 读取或保存通知设置 |
+| `POST /api/notify/test` | 发送测试通知 |
+| `POST /api/bancheck`、`POST /api/export` | 分别检测 WorkBuddy 账号状态、导出两个平台的账号 |
+| `GET /api/update/check`、`POST /api/update/pull` | 检查更新、更新 Worker 代码 |
+| `POST /trigger-github` | 手动触发已配置的 GitHub Actions 工作流 |
 
-刷新控制台，在页脚确认版本号。若有临期积分，展开「即将到期」可按账号和包名查看未来 15 天的到期时间线，3 天内到期的批次会标为紧急。时间按北京时间显示，已过期积分不计入合计。
+平台接口以前缀 `/trae` 或 `/wb` 区分。例如 `POST /wb/api/run` 只签 WorkBuddy。下面的共用路径均需加上平台前缀。
 
----
+| 方法和路径 | 用途 |
+| --- | --- |
+| `GET /api/list`、`GET /api/probe` | 账号列表和平台状态 |
+| `POST /api/run`、`POST /api/bancheck` | 单平台签到和检测，支持 `?id=账号ID` |
+| `POST /api/login/start`、`GET /api/login/poll?state=…` | 开始登录和查询结果。WorkBuddy 重新登录时在开始请求中传 `region` 和 `accountId` |
+| `POST /api/rename`、`POST /api/export` | 修改备注和导出账号 |
 
-## 装错了怎么查
+Trae 的登录回调提交、导入和删除分别用 `POST /trae/api/login/claim`、`POST /trae/api/import-token`、`POST /trae/api/accounts/remove`。WorkBuddy 的导入和删除分别用 `POST /wb/api/login/token` 和 `POST /wb/api/remove`。
 
-| 现象 | 原因 | 处理 |
-| --- | --- | --- |
-| 打开页面提示「未绑定 KV」 | 没加 `KV` binding，或变量名拼错 | Settings → Variables and Secrets 检查，变量名必须正好是 `KV` |
-| 账号提示令牌失效或需要重新登录 | 登录过期、续期被拒，或升级后绑定发生变化 | 若多个账号同时异常，先核对原 `KV` 和 `MASTER_KEY`。聊天检测单次 401 / 403 不足以判定签到失效，确认需要登录时再通过官网重新授权 |
-| 令牌登录提示「没解析出账号」 | 粘的内容里没有 `access_token`，或字段名不对 | 确认 JSON 里有 `access_token`，字段名不要改；实在不行按换行一行一个粘 |
-| 令牌登录报「access_token 已过期且 refresh_token 不可用」 | 只粘了过期的 `access_token` | 重新登录官网取新的，或改用扫码 |
-| 定时跑完没收到通知 | 当天已全部签到 / 通知未配置 / 渠道发送失败 | 核对「定时设置」「操作日志」，在对应渠道发一条测试通知 |
-| 能签到但报表缺数据 | 后台快照未写入 | 检查 `CRON_SECRET`、`SELF` 服务绑定和 `SELF_ORIGIN`，报表只汇总已有快照 |
-| 余额显示 `—` | 该平台接口这次失败了 | 点右上角时间强制刷新；还不行看 `/<平台>/api/probe` 的原始返回 |
-| 页面能开但签到全失败 | 平台改了接口 | 用 `/trae/api/probe`、`/wb/api/probe` 看上游返回什么 |
-| 部署后报 `SyntaxError` | 粘的代码被截断，或被构建工具二次处理 | 重新完整粘贴；别用 `wrangler deploy` 不带 `--no-bundle` |
-| `wb_deploy.mjs` 直接退出 | 环境变量缺失或目标不是本项目 | 检查账户 ID、访问权限和 Worker 名。首次部署请用方式一 |
-
----
-
-## 安全提醒
-
-- `ADMIN_TOKEN` 是唯一入口密码，**别用弱密码**，别和别的服务共用
-- `MASTER_KEY` 丢失 = 全部重新扫码；泄露 = 别人解得出你的账号令牌，同样严重
-- 账号令牌在 Worker 内存里必然有一刻是明文——用不用取决于你信不信自己这套部署
-- 非官方工具，平台接口随时可能变；签到行为可能违反服务条款，**账号风险自负**
-- 多账号、批量跑更容易触发风控，建议只给自己的账号用
+公开入口包括控制台 `/`、`/index.html`、Trae 授权回调 `/oauth/callback`、连通性检查 `/oauth/probe` 和 QQ 辅助脚本 `/qq/openid-helper.mjs`。

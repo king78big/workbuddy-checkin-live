@@ -1,334 +1,4 @@
-/* ---------------- 列表渲染 ---------------- */
-
-function lastRunOf(list) {
-  var times = list
-    .map(function (a) {
-      return a.lastRun;
-    })
-    .filter(Boolean)
-    .sort();
-  return times.length
-    ? times[times.length - 1].replace("T", " ").slice(0, 16)
-    : list.length
-      ? "暂无记录"
-      : "暂无账号";
-}
-
-function accountBalanceCell(platform, account) {
-  const row = state.balRows?.[platform]?.[account.id];
-  const current = !row?.err && !row?.needsLogin && Number.isFinite(row?.remain);
-  const value = current ? row.remain : platform === "trae" ? account.credits : account.total;
-  if (!Number.isFinite(value)) return "—";
-  const note = !current ? "上次记录" : account.region === "intl" ? account.plan : "";
-  return esc(balNum(value)) + (note ? '<div class="hint">' + esc(note) + "</div>" : "");
-}
-
-function renderTrae(d) {
-  var box = $("#list-trae"),
-    now = Date.now();
-  state.data.trae = d;
-  $("#lastRun-trae").textContent = lastRunOf(d.accounts);
-  $("#cntTrae").textContent =
-    d.accounts.filter(function (a) {
-      return a.signedToday;
-    }).length +
-    "/" +
-    d.accounts.length;
-  if (!d.accounts.length) {
-    box.innerHTML = '<div class="empty">还没有账号，请扫码或导入账号</div>';
-    return;
-  }
-  box.innerHTML =
-    "<table><thead><tr><th>备注</th><th>状态</th><th>本次</th><th>余额</th><th>上次运行</th><th></th></tr></thead><tbody>" +
-    orderedAccounts("trae", d)
-      .map(function (a) {
-        var m = msgTrae(a);
-        var gain = a.signedToday && a.lastCredit != null ? "+" + a.lastCredit : "—";
-        var isBanT = a.banState === "banned";
-        var isRateT = banRateActive(a);
-        var bhT = banHintTrae(a);
-        var stampT = isBanT
-          ? '<span class="banstamp">已封禁</span>'
-          : isRateT
-            ? '<span class="banstamp warn">已限流</span>'
-            : "";
-        return (
-          "<tr" +
-          (isBanT ? ' class="ban"' : isRateT ? ' class="rate"' : "") +
-          ">" +
-          '<td class="labcell" data-label="备注">' +
-          labCellHtml("trae", a.id, a.label) +
-          stampT +
-          "</td>" +
-          '<td class="st" data-label="状态">' +
-          tagTrae(a, now) +
-          (bhT || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + "</div>" : "")) +
-          "</td>" +
-          '<td class="num" data-label="本次">' +
-          gain +
-          "</td>" +
-          '<td class="num" data-label="余额">' +
-          accountBalanceCell("trae", a) +
-          "</td>" +
-          '<td class="time" data-label="上次运行">' +
-          (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
-          "</td>" +
-          '<td class="ops" data-label="操作"><button data-del="trae|' +
-          esc(a.id) +
-          '">删除</button></td>' +
-          "</tr>"
-        );
-      })
-      .join("") +
-    "</tbody></table>" +
-    '<div class="thint">点账号名或右边的铅笔，可以改备注</div>';
-  bindDel();
-}
-
-function renderWb(d) {
-  var box = $("#list-wb");
-  var today = bjToday();
-  // WorkBuddy 的列表接口只返回 lastOkDate / lastRun，这里按当天现算今日状态
-  d.accounts.forEach(function (a) {
-    a.signedToday = a.lastOkDate === today;
-    a.ranToday = !!a.lastRun && a.lastRun.slice(0, 10) === today;
-  });
-  state.data.wb = d;
-  $("#lastRun-wb").textContent = lastRunOf(d.accounts);
-  $("#cntWb").textContent =
-    d.accounts.filter(function (a) {
-      return a.signedToday;
-    }).length +
-    "/" +
-    d.accounts.length;
-  /* 已封禁计数改由 renderStat 统一统计（含 Trae） */
-
-  if (!d.accounts.length) {
-    box.innerHTML = '<div class="empty">还没有账号，请扫码或导入账号</div>';
-    return;
-  }
-  box.innerHTML =
-    "<table><thead><tr><th>账号</th><th>状态</th><th>连签</th><th>本次</th><th>余额</th><th>上次运行</th><th></th></tr></thead><tbody>" +
-    orderedAccounts("wb", d)
-      .map(function (a) {
-        const reauth = needsWbLogin(a);
-        const m = reauth ? "" : msgWb(a);
-        const loginAction = reauth
-          ? '<button type="button" class="reauth-link" data-wb-reauth="' +
-            esc(a.id) +
-            '" aria-label="重新登录 ' +
-            esc(a.label) +
-            '" title="通过官方登录页更新原账号，保留记录">重新登录</button>'
-          : "";
-        var intl = a.region === "intl";
-        var rgn = intl
-          ? '<span class="rgn" title="国际版 www.workbuddy.ai">国际版</span>'
-          : '<span class="rgn" title="国内版 copilot.tencent.com">国内版</span>';
-        // 国际版没有连签活动，列意义改为「已保号天数 / 余额」；连签天数取 growth streak days，国内取签到 streak_days
-        var c3 = a.streak == null ? "—" : a.streak + " 天";
-        // 本次获得仅用当日已确认的积分，两个区域都以接口实际返回值为准。
-        // 必须锁在「今天确实签过」：否则跨天后 lastCredit 还是昨天的值，
-        // 会把昨天的 +100 伪造成今天的增量。
-        var cGain = !a.signedToday ? "—" : a.lastCredit == null ? "—" : "+" + fmt(a.lastCredit);
-        var isBan = a.banState === "banned";
-        var isRate = banRateActive(a);
-        var bh = banHintWb(a);
-        var stampW = isBan
-          ? '<span class="banstamp">已封禁</span>'
-          : isRate
-            ? '<span class="banstamp warn">' + "已限流" + "</span>"
-            : "";
-        return (
-          "<tr" +
-          (isBan ? ' class="ban"' : isRate ? ' class="rate"' : "") +
-          ">" +
-          '<td class="labcell" data-label="备注">' +
-          labCellHtml("wb", a.id, a.label, rgn) +
-          stampW +
-          "</td>" +
-          '<td class="st" data-label="状态">' +
-          (reauth && !a.signedToday && !bh ? "" : tagWb(a)) +
-          loginAction +
-          (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + "</div>" : "")) +
-          "</td>" +
-          '<td class="num" data-label="连签">' +
-          c3 +
-          "</td>" +
-          '<td class="num gain" data-label="本次">' +
-          cGain +
-          "</td>" +
-          '<td class="num" data-label="余额">' +
-          accountBalanceCell("wb", a) +
-          "</td>" +
-          '<td class="time" data-label="上次运行">' +
-          (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
-          "</td>" +
-          '<td class="ops" data-label="操作"><button data-del="wb|' +
-          esc(a.id) +
-          '">删除</button></td>' +
-          "</tr>"
-        );
-      })
-      .join("") +
-    "</tbody></table>" +
-    '<div class="thint">点击账号名可改备注。重新登录会核对官方身份并保留原账号记录。</div>';
-  bindDel();
-}
-
-function labCellHtml(p, id, label, extra) {
-  var name = state.tools?.groups?.[p + ":" + id] || "";
-  var note = [state.tools?.preferred?.[p] === id ? "首选" : "", name].filter(Boolean).join(" · ");
-  var k = 'data-rename="' + p + "|" + esc(id) + '" data-name="' + esc(label) + '"';
-  return (
-    '<span class="lab-wrap">' +
-    '<span class="lab" ' +
-    k +
-    ' title="点击修改备注">' +
-    esc(label) +
-    "</span>" +
-    (extra || "") +
-    '<button class="pen" type="button" ' +
-    k +
-    ' title="修改备注" aria-label="修改备注">' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h3.6L19 8.6a2.2 2.2 0 0 0-3.1-3.1L4.5 16.9V20z"/></svg>' +
-    "</button></span>" +
-    (note ? '<span class="account-note">' + esc(note) + "</span>" : "")
-  );
-}
-
-/* 就地改名：把单元格换成输入框，回车/失焦保存，Esc 放弃 */
-function startRename(el) {
-  var td = el.closest("td");
-  if (!td || td.querySelector(".lab-edit")) return;
-  var parts = el.dataset.rename.split("|");
-  var p = parts[0],
-    id = parts[1],
-    old = el.dataset.name || "";
-  var chip = td.querySelector(".rgn"); // 取消编辑时要把版本小标还原回去
-  var extra = chip ? chip.outerHTML : "";
-  td.innerHTML =
-    '<input class="lab-edit" maxlength="40" aria-label="备注" ' +
-    'title="回车保存，Esc 取消" value="' +
-    esc(old) +
-    '">';
-  var input = td.querySelector(".lab-edit");
-  input.focus();
-  input.select();
-
-  var done = false;
-  function restore() {
-    td.innerHTML = labCellHtml(p, id, old, extra);
-    bindDel();
-  }
-  function finish(save) {
-    if (done) return;
-    done = true;
-    var v = input.value.trim();
-    if (!save || !v || v === old) {
-      restore();
-      return;
-    }
-    input.disabled = true;
-    var url = API_URL.rename[p];
-    api(url, { method: "POST", body: JSON.stringify({ id: id, label: v }) })
-      .then(function () {
-        return load(p);
-      })
-      .catch(function (e) {
-        showErr(p, e);
-        restore();
-      });
-  }
-  input.addEventListener("keydown", function (ev) {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      finish(true);
-    } else if (ev.key === "Escape") {
-      ev.preventDefault();
-      finish(false);
-    }
-  });
-  input.addEventListener("blur", function () {
-    finish(true);
-  });
-}
-
-function bindDel() {
-  document.querySelectorAll("[data-del]").forEach(function (b) {
-    b.onclick = function () {
-      var parts = b.dataset.del.split("|");
-      var p = parts[0],
-        id = parts[1];
-      if (!confirm("删除这个账号？")) return;
-      var url = API_URL.remove[p];
-      api(url, { method: "POST", body: JSON.stringify({ id: id }) })
-        .then(function () {
-          // 删完必须连带余额与趋势一起刷新，否则「即将过期」和趋势卡片会留着已删账号
-          loadBal(true);
-          loadTrend();
-          return load(p);
-        })
-        .catch(function (e) {
-          showErr(p, e);
-        });
-    };
-  });
-
-  document.querySelectorAll("[data-rename]").forEach(function (el) {
-    el.onclick = function (ev) {
-      ev.stopPropagation();
-      startRename(el);
-    };
-  });
-}
-
-function renderStat() {
-  var loaded = ["trae", "wb"].filter(function (k) {
-    return state.data[k];
-  });
-  if (!loaded.length) {
-    $("#statAll").textContent = "—";
-    scheduleTrend();
-    return;
-  }
-  const all = loaded.flatMap((key) => state.data[key].accounts || []);
-  var signed = all.filter(function (a) {
-    return a.signedToday === true || (state.today && a.lastOkDate === state.today);
-  }).length;
-  $("#statAll").textContent = signed + " / " + all.length;
-  // 顶部「已封禁」要把两个平台一起算：renderWb 不再独占这个计数
-  var banCntAll = all.filter(function (a) {
-    return a.banState === "banned";
-  }).length;
-  var banBoxAll = $("#statBan");
-  if (banBoxAll) {
-    banBoxAll.hidden = banCntAll === 0;
-    var bcEl = $("#banCnt");
-    if (bcEl) bcEl.textContent = banCntAll;
-  }
-  // 今日获得：只累加「今天确实签到」的账号，lastCredit 是上次签到快照，
-  // 不锁日期会把昨天的增量反复滚进今天。
-  var gain = 0,
-    hasGain = false;
-  all.forEach(function (a) {
-    var st = a.signedToday === true || (state.today && a.lastOkDate === state.today);
-    if (!st) return;
-    if (typeof a.lastCredit !== "number") return;
-    gain += a.lastCredit;
-    hasGain = true;
-  });
-  var chipG = $("#statGainChip");
-  if (chipG) {
-    chipG.hidden = !hasGain;
-    var el = $("#statGain");
-    if (el) el.textContent = "+" + Math.round(gain * 100) / 100;
-  }
-  scheduleTrend();
-}
-
-/* ---------------- 加载与签到 ---------------- */
-
-var API_URL = {
+const API_URL = {
   list: { trae: "/trae/api/list", wb: "/wb/api/list" },
   run: { trae: "/trae/api/run", wb: "/wb/api/run" },
   rename: { trae: "/trae/api/rename", wb: "/wb/api/rename" },
@@ -337,20 +7,238 @@ var API_URL = {
   name: { trae: "Trae", wb: "WorkBuddy" },
 };
 
-function load(p) {
-  return api(API_URL.list[p])
-    .then(function (d) {
-      if (d && d.today) state.today = d.today;
-      if (p === "trae") renderTrae(d);
-      else if (p === "wb") renderWb(d);
-      renderStat();
-    })
-    .catch(function (e) {
-      showErr(p, e);
-      renderStat();
-    });
+function accountIdentity(platform, account) {
+  const { id, label, region } = account;
+  const service = platform === "trae" ? "Trae" : region === "intl" ? "WB 国际" : "WB 国内";
+  const group = state.tools?.groups?.[platform + ":" + id];
+  const preferred = state.tools?.preferred?.[platform] === id;
+  const name = esc(label || "未命名");
+  return `
+    <button type="button" class="lab-wrap" data-rename="${platform}|${esc(id)}" data-name="${esc(label)}"
+      title="修改备注 · ${name}" aria-label="修改备注 ${name}">
+      <span class="lab">${name}</span>
+      <svg class="pen" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 20h3.6L19 8.6a2.2 2.2 0 0 0-3.1-3.1L4.5 16.9V20z"/>
+      </svg>
+    </button>
+    <div class="account-meta">
+      <span>${service}</span>
+      ${preferred ? '<span class="preferred">首选</span>' : ""}
+      ${group ? `<span class="group" title="${esc(group)}">${esc(group)}</span>` : ""}
+    </div>`;
 }
 
-function loadAll() {
-  return Promise.all([load("trae"), load("wb")]);
+function accountBalanceCell(platform, account) {
+  const row = state.balRows?.[platform]?.[account.id];
+  const current = !row?.err && !row?.needsLogin && Number.isFinite(row?.remain);
+  const value = current ? row.remain : platform === "trae" ? account.credits : account.total;
+  const known = Number.isFinite(value);
+  const amount = known ? balNum(value) : "—";
+  const hint = !current && known ? "上次记录" : "";
+  const title = [hint, account.region === "intl" && account.plan, "查看积分包与趋势"].filter(Boolean).join(" · ");
+  return `<button type="button" class="balance-link" data-account-detail="${platform}|${esc(account.id)}"
+    title="${esc(title)}" aria-label="${esc(account.label)} ${hint} ${amount}，查看积分包与趋势">
+    <span>${amount}</span></button>${hint ? '<small class="previous">上次记录</small>' : ""}`;
+}
+
+function accountRow(platform, account) {
+  const wb = platform === "wb";
+  const reauth = wb && needsWbLogin(account);
+  const { label, tone, hint } = accountStatus(platform, account, reauth);
+  const status = label ? `<span class="tag t-${tone}">${esc(label)}</span>` : "";
+  const login = reauth
+    ? `<button type="button" class="reauth-link" data-wb-reauth="${esc(account.id)}"
+        aria-label="重新登录 ${esc(account.label)}" title="使用官方登录页更新原账号">重新登录</button>`
+    : "";
+  const streak = wb && account.streak != null ? esc(account.streak) + "天" : "—";
+  const gain = account.signedToday && Number.isFinite(account.lastCredit)
+    ? "+" + balNum(account.lastCredit)
+    : "—";
+  const time = account.lastRun ? String(account.lastRun).replace("T", " ").slice(5, 16) : "—";
+  return `<tr>
+    <td class="labcell">${accountIdentity(platform, account)}</td>
+    <td class="st"><div class="status-actions">${status}${login}</div>
+      ${hint ? `<small class="account-hint" title="${esc(hint)}">${esc(hint)}</small>` : ""}
+    </td>
+    <td class="streak" data-label="连签">${streak}</td>
+    <td class="gain${gain === "—" ? "" : " earned"}" data-label="今日">${gain}</td>
+    <td class="balance" data-label="余额">${accountBalanceCell(platform, account)}</td>
+    <td class="time" title="上次运行 · 北京时间">${esc(time)}</td>
+    <td class="ops"><button type="button" data-del="${platform}|${esc(account.id)}"
+      aria-label="删除 ${esc(account.label)}">删除</button></td>
+  </tr>`;
+}
+
+function renderAccounts() {
+  const list = $("#accountList");
+  // 编辑结束时会重新渲染全表。后台余额或其他平台先返回时，保留正在输入的备注。
+  if (list.querySelector(".lab-edit")) return;
+  const platforms = state.tab === "trae" || state.tab === "wb" ? [state.tab] : ["trae", "wb"];
+  const rows = platforms.flatMap((platform) => {
+    const data = state.data[platform];
+    return data ? orderedAccounts(platform, data).map((account) => accountRow(platform, account)) : [];
+  });
+  if (!rows.length) {
+    const message = platforms.some((p) => !state.data[p])
+      ? "加载中…"
+      : platforms.some((p) => state.data[p].failed)
+        ? "账号加载失败，请刷新重试"
+        : "暂无账号";
+    list.innerHTML = `<div class="empty">${message}</div>`;
+    return;
+  }
+
+  const markup = `<table aria-label="账号签到明细">
+    <thead><tr>
+      <th scope="col">账号</th><th scope="col">状态</th><th scope="col">连签</th>
+      <th scope="col">今日获得</th><th scope="col">剩余积分</th>
+      <th scope="col">上次运行</th><th scope="col">操作</th>
+    </tr></thead>
+    <tbody>${rows.join("")}</tbody>
+  </table>`;
+  if (list._accountMarkup === markup && list.querySelector("table")) return;
+  const active = document.activeElement;
+  const key = list.contains(active) && ["rename", "del", "accountDetail", "wbReauth"].find((k) => active.dataset[k]);
+  list.innerHTML = markup;
+  list._accountMarkup = markup;
+  if (key) {
+    Array.from(list.querySelectorAll("button"))
+      .find((button) => button.dataset[key] === active.dataset[key])
+      ?.focus({ preventScroll: true });
+  }
+}
+
+function startRename(button) {
+  const [platform, id] = button.dataset.rename.split("|");
+  const old = button.dataset.name;
+  const input = document.createElement("input");
+  input.className = "lab-edit";
+  input.maxLength = 40;
+  input.value = old;
+  input.title = "回车保存，Esc 取消";
+  input.setAttribute("aria-label", "修改备注");
+  button.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  async function finish(save) {
+    if (done) return;
+    done = true;
+    const label = input.value.trim();
+    if (save && label && label !== old) {
+      input.disabled = true;
+      let failure;
+      try {
+        await api(API_URL.rename[platform], { method: "POST", body: JSON.stringify({ id, label }) });
+      } catch (e) {
+        failure = e;
+      }
+      // 主记录写入与索引更新可能只完成前一步，按服务器实际记录还原界面。
+      if (!input.isConnected || !state.tok) return;
+      await loadList(platform);
+      renderExpiry(state.balLast);
+      if (failure && input.isConnected) showErr(platform, failure);
+    }
+    if (!input.isConnected) return;
+    input.replaceWith(button);
+    renderAccounts();
+  }
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    finish(event.key === "Enter");
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+async function deleteAccount(button) {
+  const [platform, id] = button.dataset.del.split("|");
+  if (!confirm("删除这个账号？")) return;
+  button.disabled = true;
+  try {
+    await api(API_URL.remove[platform], { method: "POST", body: JSON.stringify({ id }) });
+    await load(platform, true);
+  } catch (e) {
+    showErr(platform, e);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("#accountList").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  if (button.dataset.rename) startRename(button);
+  if (button.dataset.del) deleteAccount(button);
+});
+
+function setAccounts(platform, data) {
+  state.data[platform] = data;
+  renderStat();
+  renderAccounts();
+}
+
+function renderStat() {
+  // 两个平台的响应可能跨过午夜并乱序到达。按较新的服务端日期核对整张账本。
+  const dates = Object.values(state.data).map((data) => data?.today).filter(Boolean);
+  state.today = dates.sort().pop() || bjToday();
+  const all = [];
+  let signed = 0;
+  for (const [platform, selector] of [["trae", "#cntTrae"], ["wb", "#cntWb"]]) {
+    const data = state.data[platform];
+    const rows = data?.accounts || [];
+    for (const row of rows) {
+      if (row.lastOkDate) row.signedToday = row.lastOkDate === state.today;
+      else if (data.today && data.today !== state.today) row.signedToday = false;
+      if (row.lastRun) row.ranToday = String(row.lastRun).slice(0, 10) === state.today;
+      else if (data.today && data.today !== state.today) row.ranToday = false;
+    }
+    const count = rows.filter((row) => row.signedToday).length;
+    $(selector).textContent = data && !data.failed ? count + "/" + rows.length : "—";
+    signed += count;
+    all.push(...rows);
+  }
+  const total = $("#statAll");
+  const loaded = Object.values(state.data).every((d) => d && !d.failed);
+  total.textContent = loaded ? signed + " / " + all.length : "—";
+  total.parentElement.style.setProperty("--completion", (all.length ? signed / all.length * 100 : 0) + "%");
+
+  const banned = all.filter((a) => a.banState === "banned").length;
+  if ($("#statBan")) $("#statBan").hidden = !banned;
+  if ($("#banCnt")) $("#banCnt").textContent = banned;
+  const credits = all.filter((a) => a.signedToday && Number.isFinite(a.lastCredit));
+  const gain = credits.reduce((sum, a) => sum + a.lastCredit, 0);
+  $("#statGain").textContent = loaded && credits.length ? "+" + balNum(gain) : "—";
+}
+
+const accountRequests = { trae: 0, wb: 0 };
+async function loadList(platform) {
+  const data = state.data;
+  const seq = ++accountRequests[platform];
+  try {
+    const result = await api(API_URL.list[platform]);
+    if (data !== state.data || accountRequests[platform] !== seq) return;
+    if (!Array.isArray(result.accounts)) throw Error("未取得账号列表");
+    showErr(platform, "");
+    setAccounts(platform, result);
+  } catch (e) {
+    if (data !== state.data || accountRequests[platform] !== seq) return;
+    showErr(platform, e);
+    if (!data[platform]) data[platform] = { accounts: [], failed: true };
+    renderStat();
+    renderAccounts();
+  }
+}
+
+// 先确定当前账号，再合并查询一次余额，避免各平台的回包重复触发请求。
+async function load(platform, force = false) {
+  const session = state.data;
+  if (platform) await loadList(platform);
+  else await Promise.all([loadList("trae"), loadList("wb")]);
+  if (session === state.data && state.tok) await loadBal(force);
+}
+
+function loadAll(force = false) {
+  return load(null, force);
 }

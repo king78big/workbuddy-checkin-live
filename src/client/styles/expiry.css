@@ -8,7 +8,6 @@
   --due-hot: #c43b2c;
   --due-ink: #63636b;
   --due-line: color-mix(in srgb, var(--tx) 13%, transparent);
-  margin: 14px 0 18px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: linear-gradient(

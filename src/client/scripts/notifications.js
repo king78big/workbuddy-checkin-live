@@ -1,9 +1,14 @@
 /* ---------------- 通知设置 ---------------- */
 function nvOpen() {
-  $("#nvModal").hidden = false;
+  const panel = $("#nvModal");
+  panel.showModal();
+  panel.addEventListener("close", () => {
+    for (const input of panel.querySelectorAll("input:not([type=checkbox])")) input.value = "";
+  }, { once: true });
   $("#nvMsg").textContent = "";
   api("/api/notify")
     .then(function (c) {
+      if (!panel.open) return;
       var tg = c.telegram || {},
         qq = c.qq || {};
       $("#tgOn").checked = tg.enabled !== false;

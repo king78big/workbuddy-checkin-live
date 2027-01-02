@@ -1,18 +1,3 @@
-/* ---------------- 标签页 ---------------- */
-
-document.querySelectorAll(".tab").forEach(function (t) {
-  t.onclick = function () {
-    var p = t.dataset.tab;
-    state.tab = p;
-    document.querySelectorAll(".tab").forEach(function (x) {
-      x.classList.toggle("on", x === t);
-    });
-    ["trae", "wb"].forEach(function (k) {
-      $("#panel-" + k).hidden = p !== k;
-    });
-  };
-});
-
 /* ---------------- Trae 扫码登录 ---------------- */
 
 function startTraeQr() {
@@ -31,9 +16,10 @@ function startTraeQr() {
           '" target="_blank" rel="noopener">点这里打开登录页</a>';
       } else {
         $("#traeQrStatus").textContent =
-          "已打开登录页：扫码登录，页面跳到一个打不开的 127.0.0.1 地址后，复制地址栏的整段链接粘到下面。";
+          "扫码后，请粘贴浏览器跳转到的完整 127.0.0.1 地址。";
         /* 登录完成后弹窗就会被关掉，这时把光标送到输入框 */
         var watch = setInterval(function () {
+          if (!$("#addDialog").open || $("#add-trae").hidden) return clearInterval(watch);
           if (!w || w.closed) {
             clearInterval(watch);
             $("#traeQrUrl").focus();
@@ -62,7 +48,7 @@ function claimTrae() {
     .then(function (d) {
       $("#traeQrStatus").textContent = "登录成功，已保存为「" + d.label + "」";
       $("#traeQrUrl").value = "";
-      return load("trae");
+      return load("trae", true);
     })
     .catch(function (e) {
       $("#traeQrErr").textContent = String(e.message || e);
@@ -110,7 +96,7 @@ function importTraeToken() {
         if (badRows.length)
           $("#traeTokErr").textContent = badRows.length + " 条未导入：" + (badRows[0].error || "");
         $("#traeTokText").value = "";
-        return load("trae");
+        return load("trae", true);
       }
     })
     .catch(function (e) {
@@ -133,12 +119,12 @@ $("#traeQrUrl").addEventListener("paste", function () {
 
 /* 回调页若与本控制台同源，子窗口会直接通知这里 */
 window.addEventListener("message", function (e) {
-  if (e.origin !== location.origin) return;
+  if (e.origin !== location.origin || !state.tok) return;
   var d = e.data || {};
   if (d.type !== "trae-login") return;
   if (d.ok) {
     $("#traeQrStatus").textContent = "登录成功，已保存为「" + (d.label || "") + "」";
-    load("trae");
+    load("trae", true);
   } else {
     $("#traeQrStatus").textContent = "登录未完成，请重试";
   }
@@ -166,9 +152,9 @@ function stopWbQr() {
 
 function wbQrNotice(session, message, warning = false, authUrl = "") {
   const status = $("#wbQrStatus");
-  status.textContent = message;
-  const targets = [status];
-  // 余额卡上的重新登录入口也可能在 Trae 标签页中，状态同步到概览。
+  if (!session.accountId) status.textContent = message;
+  const targets = session.accountId ? [] : [status];
+  // 账号行发起的重新登录在首页显示进度。
   if (session.accountId) {
     checkinFeedback(message, warning);
     targets.push($("#checkinFeedback"));
@@ -220,7 +206,7 @@ async function pollWbQr(session) {
       ? "「" + label + "」已重新登录"
       : session.regionName + "登录成功，已保存为「" + label + "」";
     finishWbQr(session, message);
-    await Promise.all([load("wb"), loadBal(true), loadTrend()]);
+    await load("wb", true);
   } catch (e) {
     finishWbQr(session, String(e.message || e), true);
   } finally {
@@ -304,12 +290,12 @@ window.addEventListener("pagehide", stopWbQr);
 function wbTokStatus(msg, isErr) {
   var el = $("#wbTokStatus");
   el.textContent = msg || "";
-  el.style.color = isErr ? "var(--bad)" : "";
+  el.style.color = isErr ? "var(--red)" : "";
 }
 $("#wbTokSave").onclick = function () {
   var txt = $("#wbTokText").value.trim();
   if (!txt) {
-    wbTokStatus("内容为空，先把 token JSON 粘进去", true);
+    wbTokStatus("请先粘贴令牌 JSON", true);
     return;
   }
   var btn = this;
@@ -331,8 +317,7 @@ $("#wbTokSave").onclick = function () {
       wbTokStatus(head + "\n" + lines.join("\n"), !d.imported);
       if (d.imported) {
         $("#wbTokText").value = "";
-        load("wb");
-        scheduleTrend();
+        load("wb", true);
       }
     })
     .catch(function (e) {

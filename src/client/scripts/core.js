@@ -2,13 +2,13 @@ var $ = function (s) {
   return document.querySelector(s);
 };
 var PWD_KEY = "{{PASSWORD_KEY}}";
-var state = { tok: "", tab: "trae", data: { trae: null, wb: null }, upd: null };
+var state = { tok: "", tab: "all", data: { trae: null, wb: null }, upd: null };
 
 /* 主题 */
 function applyTheme(dark) {
   document.documentElement.setAttribute("data-dark", dark ? "1" : "0");
   var m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute("content", dark ? "#000000" : "#f5f5f7");
+  if (m) m.setAttribute("content", dark ? "#111318" : "#f5f6f9");
 }
 (function () {
   try {
@@ -33,9 +33,8 @@ function applyTools(d) {
   var el = $("#scheduleNote");
   if (el)
     el.textContent =
-      "北京时间 " + d.start + " 自动签到" + (d.end !== d.start ? " · " + d.end + " 补签未完成账号" : "");
-  if (state.data.trae) renderTrae(state.data.trae);
-  if (state.data.wb) renderWb(state.data.wb);
+      "北京时间 " + d.start + " 自动签到" + (d.end !== d.start ? " · " + d.end + " 补签" : "");
+  renderAccounts();
 }
 function orderedAccounts(p, d) {
   var preferred = state.tools?.preferred?.[p];
@@ -50,14 +49,8 @@ function esc(s) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
   });
 }
-function fmt(n) {
-  return n == null || n === "" ? "—" : String(n);
-}
 
 /* 状态由服务端按当天判定（signedToday / ranToday），前端不自行推测 */
 function bjToday() {
   return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-}
-function bjHour() {
-  return new Date(Date.now() + 8 * 3600e3).getUTCHours();
 }

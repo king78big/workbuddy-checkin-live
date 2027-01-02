@@ -21,14 +21,12 @@ function renderUpdate(d) {
   state.upd = d || null;
   if (!d || !d.hasUpdate) {
     bar.hidden = true;
-    document.body.classList.remove("has-upd");
     return;
   }
   // 用户点过「本次先不看」就按 blob 记一次，代码再变会重新提示
   var hiddenKey = localStorage.getItem(UPD_HIDE_KEY) || "";
   if (hiddenKey && hiddenKey === String(d.remoteBlob || "")) {
     bar.hidden = true;
-    document.body.classList.remove("has-upd");
     return;
   }
   var meta = [];
@@ -55,7 +53,6 @@ function renderUpdate(d) {
   $("#updMeta").textContent = meta.join(" · ");
   if (d.remoteUrl) $("#updLink").href = d.remoteUrl;
   bar.hidden = false;
-  document.body.classList.add("has-upd");
 }
 
 function bindUpdateUI() {

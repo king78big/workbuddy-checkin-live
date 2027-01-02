@@ -39,11 +39,11 @@
   const icon = (tone, path) =>
     `<span class="tool-symbol" style="--accent:var(--${tone})"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg></span>`;
   root.innerHTML =
-    '<div class="card-head"><h2>管理工具</h2></div><div class="tool-grid">' +
+    '<div class="tool-grid">' +
     Object.entries(tools)
       .map(
         ([key, [title, note, tone, path]]) =>
-          `<button type="button" class="tool-tile" data-tool="${key}" aria-haspopup="dialog">${icon(tone, path)}<span><b>${title}</b><small>${note}</small></span></button>`
+          `<button type="button" class="tool-tile" data-tool="${key}" aria-haspopup="dialog" title="${note}">${icon(tone, path)}<span>${title}</span></button>`
       )
       .join("") +
     "</div>";

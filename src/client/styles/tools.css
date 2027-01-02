@@ -1,87 +1,35 @@
-/* Account tools */
-#toolbox .tool-grid {
+/* 管理列表 */
+.tool-grid, .quick-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
-#toolbox .tool-tile {
+.tool-tile, .quick-actions button {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 14px;
-  background: var(--card2);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  text-align: left;
-  min-width: 0;
-}
-#toolbox .tool-tile:hover {
-  background: color-mix(in srgb, var(--blue) 5%, var(--card));
-  border-color: color-mix(in srgb, var(--blue) 34%, var(--line));
-}
-#toolbox .tool-symbol {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
+  gap: 11px;
+  padding: 12px;
+  min-height: 44px;
   border-radius: 11px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  background: var(--card2);
+  text-align: left;
+  font-weight: 500;
 }
-#toolbox .tool-symbol svg {
-  width: 21px;
-  height: 21px;
+.tool-tile:hover, .quick-actions button:hover { background: var(--seg-bg); }
+.tool-symbol { display: grid; place-items: center; color: var(--accent); }
+.tool-symbol svg { width: 20px; height: 20px; }
+.quick-actions, .system-links {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
-#toolbox .tool-tile b {
-  display: block;
-  font-size: 14px;
-  line-height: 1.5;
-  font-weight: 600;
-}
-#toolbox .tool-tile small {
-  display: block;
-  color: var(--tx2);
-  font-size: 12px;
-  line-height: 1.5;
-  margin-top: 2px;
-}
-#toolbox .tool-tile:after {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border: solid var(--tx3);
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-  margin: 0 3px 0 auto;
-}
-body:has(#tool-sheet[open]) {
-  overflow: hidden;
-}
-#tool-sheet {
-  width: min(620px, calc(100vw - 32px));
-  max-height: 90vh;
-  max-height: 90dvh;
-  margin: auto;
-  padding: 0;
-  border: none;
-  border-radius: 22px;
-  box-shadow: var(--shadow-pop);
-  background: var(--card);
-  color: var(--tx);
-  font-size: 14px;
-  line-height: 1.55;
-  overflow: hidden;
-}
-#tool-sheet[open] {
-  display: flex;
-  flex-direction: column;
-}
-#tool-sheet::backdrop {
-  background: rgba(0, 0, 0, 0.36);
-  backdrop-filter: blur(7px);
-}
+.quick-actions button { justify-content: center; padding: 8px; color: var(--tx2); font-size: 13px; }
+.system-links { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.system-links a { color: var(--tx2); }
+#logout { color: var(--red); padding: 5px; }
+#tool-sheet { width: min(620px, 100vw - 28px); }
+#tool-sheet .t-ok { color: var(--green-ink); }
+#tool-sheet .t-warn { color: var(--orange-ink); }
 #tool-sheet .tool-head,
 #tool-sheet .tool-foot {
   display: flex;
@@ -253,41 +201,10 @@ html[data-dark="1"] #tool-sheet {
 #tool-sheet .tool-feedback:empty {
   display: none;
 }
-#toolbox button:focus-visible,
-#tool-sheet button:focus-visible {
-  outline: 3px solid var(--blue);
-  outline-offset: 2px;
-}
-@media (max-width: 1060px) {
-  #toolbox .tool-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
+
 @media (max-width: 600px) {
-  #toolbox .tool-grid {
-    gap: 8px;
-  }
-  #toolbox .tool-tile {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 12px;
-  }
-  #toolbox .tool-tile:after {
-    display: none;
-  }
-  #toolbox .tool-symbol {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-  }
-  #toolbox .tool-symbol svg {
-    width: 18px;
-    height: 18px;
-  }
-  #toolbox .tool-tile small {
-    font-size: 11.5px;
-  }
+  .tool-tile { gap: 7px; padding: 10px; font-size: 13px; }
+  .tool-symbol svg { width: 17px; height: 17px; }
   #tool-sheet {
     width: calc(100vw - 18px);
     max-width: none;
@@ -322,20 +239,6 @@ html[data-dark="1"] #tool-sheet {
     font-size: 12px;
   }
 }
-.account-note {
-  display: block;
-  color: var(--blue);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 3px;
-}
-@media (max-width: 850px) {
-  .list tbody td.labcell {
-    flex-wrap: wrap;
-  }
-  .account-note {
-    max-width: 100%;
-  }
+@media (max-width: 375px) {
+  .tool-tile, .quick-actions button { font-size: 12px; padding-inline: 7px; gap: 4px; }
 }

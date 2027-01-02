@@ -1,7 +1,6 @@
 <!-- ================= 演示层 · 仅供 GitHub Pages，所有数据和请求均为本地模拟 ================= -->
 <style>
-#demoTip {display:flex;grid-column:1;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--tx2)}
-@media(max-width:959px){#demoTip{justify-content:center;margin-bottom:8px}}
+#demoTip {display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--tx2)}
 #demoReset {color:var(--blue);font:inherit;background:none;padding:4px 0;border:0;cursor:pointer}
 #demoReset:hover {text-decoration:underline}
 #nvModal :is(.nv-tip,.nv-os,.nv-cmd),#traeQrFallback {display:none}
@@ -274,7 +273,7 @@
       case '/trae/api/bancheck':
         db.accounts[k].forEach(a=>{a.banState='ok';a.banCheckedAt=Date.now();});
         save('模拟账号检测完成');
-        return {ok:true};
+        return {ok:true,results:db.accounts[k].map(a=>({id:a.id,banState:a.banState}))};
       case '/trae/api/export':
       case '/wb/api/export': {
         const rows=db.accounts[k].filter(a=>!id||a.id===id);
@@ -329,7 +328,7 @@
   window.login=()=>startDemo('demo').finally(()=>{ loginBtn.textContent='进入演示'; });
   loginBtn.onclick=window.login;
   $('#logout').textContent='退出演示';
-  $('.hero .eyebrow').replaceWith($('#demoTip'));
+  $('#mainView').prepend($('#demoTip'));
   $('#demoReset').onclick=()=>{
     if(!confirm('将本机演示数据恢复到初始状态？')) return;
     db=seed();
@@ -355,12 +354,13 @@
     if(row.banState==='token_dead') row.banState='';
     save('模拟重新登录');
     checkinFeedback('已模拟更新「'+row.label+'」的登录状态');
-    window.load('wb').then(()=>loadBal(true));
+    window.load('wb',true);
   },true);
   sampleOnly($('#traeQrUrl'),'');
   for(const [selector,k,region] of [['#traeQr','trae'],['#wbQr','wb','cn'],['#wbQrIntl','wb','intl']]){
     const status=$('#'+k+'QrStatus');
-    status.textContent='点添加账号即可体验，无需扫码。';
+    status.textContent='仅添加模拟账号，无需登录。';
+    $(selector).textContent=k==='trae'?'添加模拟账号':region==='intl'?'添加国际版':'添加国内版';
     $(selector).onclick=()=>{
       const row=add(k,region);
       status.textContent='已添加「'+row.label+'」';
@@ -377,8 +377,6 @@
     button.addEventListener('click',()=>{field.value=example;},true);
     field.placeholder=example;
   }
-  $('#traeQrFallback').nextElementSibling.textContent='演示账号仅保存在当前浏览器。';
-  $('#wbQrStatus').nextElementSibling.textContent='国内版与国际版均使用模拟数据。';
   for(const id of ['tgToken','tgChat','qqAppId','qqOpenid','qqSecret']) sampleOnly($('#'+id),'');
   $('#nvTest').textContent='模拟测试';
   $('#exportBtn').title='导出不含凭据的演示数据';

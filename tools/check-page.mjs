@@ -22,9 +22,12 @@ for (const [name, html] of [["worker", live], ["demo", demo]]) {
   scripts.forEach(([, code], index) => new Script(code, { filename: name + "-" + index + ".js" }));
   assert.ok(html.includes('class="ver-chip">v' + version + '</span>'));
   assert.doesNotMatch(html, /\{\{[A-Z_]+\}\}/);
-  for (const id of ["pwd", "expSummary", "balList", "toolbox", "trendGrid", "exModal", "nvModal"]) {
+  for (const id of ["pwd", "expSummary", "accountList", "balTop", "balanceDialog", "balanceDetail", "manageDialog", "addDialog", "toolbox", "exModal", "nvModal"]) {
     assert.ok(html.includes('id="' + id + '"'), name + " 页面缺失 " + id);
   }
+  const ids = Array.from(html.matchAll(/\sid="([\w-]+)"/g), match => match[1]);
+  assert.equal(new Set(ids).size, ids.length, name + " 存在重复元素 ID");
+  assert.doesNotMatch(html, /id="(?:balList|trendGrid|panel-trae|panel-wb|list-trae|list-wb)"|data-run=/);
   assert.match(html, /sheet\.id = "tool-sheet"/);
   console.log(name, scripts.length, "个脚本通过语法检查");
 }
