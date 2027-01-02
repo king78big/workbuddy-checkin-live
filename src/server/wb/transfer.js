@@ -2,32 +2,16 @@ import { json, readBody } from "../shared/http.js";
 import { getAccount, listAccounts } from "./accounts.js";
 import { jwtExpSec, refreshTokens } from "./client.js";
 import { regionOf } from "./config.js";
-import { fetchSelfInfo, persistAccount } from "./login.js";
+import { fetchSelfInfo, persistAccount, sameWbIdentity } from "./login.js";
+import { b64urlDecode, dec } from "../shared/encoding.js";
 
-function wbJwtExpSec(token) {
-  try {
-    const part = String(token || "").split(".")[1] || "";
-    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const j = JSON.parse(new TextDecoder().decode(bytes));
-    let v = Number(j.exp || 0) || 0;
-    if (v > 1e12) v = Math.floor(v / 1e3);
-    return v;
-  } catch {
-    return 0;
-  }
-}
 // 从 JWT 取任意声明：令牌导入的账号记录里可能没有 uid/昵称，
 // 但 access_token 的 sub 就是 uid、nickname 就是账号昵称，导出时用它补齐。
 function wbJwtClaim(token, key) {
   try {
     const seg = String(token || "").split(".")[1];
     if (!seg) return "";
-    const pad = seg.replace(/-/g, "+").replace(/_/g, "/");
-    const b64 = pad + "===".slice((pad.length + 3) % 4);
-    const o = JSON.parse(atob(b64));
+    const o = JSON.parse(dec.decode(b64urlDecode(seg)));
     const v = o ? o[key] : "";
     return v === void 0 || v === null ? "" : String(v);
   } catch {
@@ -49,8 +33,8 @@ async function handleExportAccounts(request, env, onlyId) {
     const domain = reg === "intl" ? "www.workbuddy.ai" : "www.codebuddy.cn";
     const accTok = a.accessToken || "";
     const refTok = a.refreshToken || "";
-    const expSec = Number(a.accessExp || 0) || wbJwtExpSec(accTok);
-    const refExpSec = wbJwtExpSec(refTok);
+    const expSec = Number(a.accessExp || 0) || jwtExpSec(accTok);
+    const refExpSec = jwtExpSec(refTok);
     // 令牌登录导入的账号记录里常常没有存 uid/uin，导出前从 JWT 补齐，
     // 否则插件按 uid 去重会认不出是同一个号，导入后变成重复条目。
     const jwtUid = wbJwtClaim(accTok, "sub");
@@ -123,16 +107,13 @@ function normalizeTokenAccounts(raw) {
       uid: String(acc.uid || r.uid || "").trim(),
       nickname: String(acc.nickname || r.nickname || "").trim(),
       uin: String(acc.uin || r.uin || "").trim(),
-      expiresAt: Number(auth.expiresAt || r.expiresAt || 0) || 0,
+      domain: String(r.domain || auth.domain || "").toLowerCase(),
     });
   }
   const seen = new Set();
   return out.filter((a) => {
-    // 去重键：优先 uid，其次 access_token 末 24 位，再其次 refresh_token 末 24 位；
-    // 三者都没有就丢弃，避免空键把后面所有账号误判成重复。
-    let k = a.uid ? "u:" + a.uid : "";
-    if (!k && a.accessToken) k = "a:" + a.accessToken.slice(-24);
-    if (!k && a.refreshToken) k = "r:" + a.refreshToken.slice(-24);
+    // 仅过滤同一输入，不依据昵称或未经确认的 UID 合并。
+    const k = a.refreshToken || a.accessToken;
     if (!k) return false;
     if (seen.has(k)) return false;
     seen.add(k);
@@ -170,7 +151,7 @@ async function handleLoginToken(request, env) {
   }
   const list = normalizeTokenAccounts(payload);
   if (!list.length) return json({ error: "没解析出账号（缺 access_token）" }, 400);
-  let region = regionOf(body.region).key;
+  const region = regionOf(body.region).key;
   const existing = await listAccounts(env);
   const existingFull = [];
   for (const m of existing) {
@@ -181,60 +162,26 @@ async function handleLoginToken(request, env) {
   for (const item of list) {
     const row = { uid: item.uid, nickname: item.nickname, ok: false, msg: "", id: null };
     let tokens = null;
-    // 区域由 token 自身决定：先看 JWT 的 iss，再退回请求里带的 region。
-    // 不做「失败就换区」的无脑回退——CN token 打国际版会被 APISIX 网关 401（纯文本），
-    // 既浪费请求，又会用后一次的错误盖掉真实原因。只有明确是网关拒绝时才换区试一次。
-    //
-    // iss 解析必须放在 rtCandidates 判断之外：否则国际版 token 一旦没有 refresh_token
-    // （或长度不足 40），primary 会永远停在默认的 cn，接着拿它去读账号信息、永久 token_dead。
-    let primary = region;
-    try {
-      const rawTok = String(item.refreshToken || item.accessToken || "");
-      const pj = rawTok.split(".");
-      if (pj.length === 3) {
-        const b64 = pj[1].replace(/-/g, "+").replace(/_/g, "/");
-        const js = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
-        const iss = String(js.iss || "");
-        if (iss.includes("workbuddy.ai")) primary = "intl";
-        else if (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com")) primary = "cn";
-      }
-    } catch {}
-    // 区域提前定下来：后面即使不走续期（authMode=token），也要用对的区域读账号信息。
-    let usedRegion = primary;
-    // 用户从浏览器复制出来的可能是 refresh_token，也可能只是 access_token。
-    // 两种都拿来试一次续期：能刷新成功就升级成可自动续期的账号（authMode=refresh），
-    // 只有都刷不动时才退成「手贴 access_token」的一次性模式。
-    const rtCandidates = [item.refreshToken, item.accessToken].filter((x) => x && String(x).length > 40);
-    for (const cand of rtCandidates) {
+    // 只向所属区域提交显式提供的续期凭据，不跨区重试。
+    const issuer =
+      wbJwtClaim(item.accessToken, "iss") || wbJwtClaim(item.refreshToken, "iss") || item.domain || "";
+    const usedRegion = issuer.includes("workbuddy.ai")
+      ? "intl"
+      : issuer.includes("codebuddy.cn") || issuer.includes("copilot.tencent.com")
+        ? "cn"
+        : region;
+    if (item.refreshToken) {
       try {
-        tokens = await refreshTokens(cand, primary);
-        usedRegion = primary;
-        row.msg = "";
-        break;
-      } catch (e) {
-        row.msg = String((e && e.message) || e);
-        // 纯文本 401 + APISIX 才是网关拒绝（区域选错了），这时才换区重试一次
-        const gwReject =
-          /(HTTP 401|HTTP 403)/.test(row.msg) &&
-          /APISIX|Authorization Required|not JSON|\u4E0D\u662F JSON/i.test(row.msg);
-        if (gwReject) {
-          const other = primary === "cn" ? "intl" : "cn";
-          try {
-            tokens = await refreshTokens(cand, other);
-            usedRegion = other;
-            row.msg = "";
-            break;
-          } catch (e2) {
-            row.msg = String((e2 && e2.message) || e2);
-          }
-        }
+        tokens = await refreshTokens(item.refreshToken, usedRegion);
+      } catch (error) {
+        row.msg = error.fatal ? "续期不可用，请重新登录" : "暂时无法续期，请稍后重试";
       }
     }
     let authMode = "refresh";
-    let accessToken = tokens ? tokens.accessToken : item.accessToken;
-    let refreshToken = tokens ? tokens.refreshToken || item.refreshToken : item.refreshToken;
+    const accessToken = tokens ? tokens.accessToken : item.accessToken;
+    const refreshToken = tokens?.refreshToken || "";
     // expiresIn 是 exp-iat（iat 比现在早 8 小时），不能直接 now+expiresIn，优先用 JWT 自己的 exp
-    let accessExp = tokens
+    const accessExp = tokens
       ? jwtExpSec(tokens.accessToken) || Math.floor(Date.now() / 1e3) + (Number(tokens.expiresIn) || 0)
       : jwtExpSec(item.accessToken);
     if (!tokens) {
@@ -247,23 +194,27 @@ async function handleLoginToken(request, env) {
       row.msg = "access_token 可用，但无法自动续期（到期后需重新粘贴）";
     }
     const self = await fetchSelfInfo(accessToken, usedRegion);
-    const uid = item.uid || (self && self.uid) || "";
-    const uin = item.uin || (self && self.uin) || "";
-    let nickname = item.nickname || (self && self.nickname) || "";
-    // 查重必须用「用户粘进来的原始 token」比对。
-    // 因为 refresh 会轮换 refresh_token，用刷新后的新值去比，老账号必然匹配不上，
-    // 结果同一份 token 导一次就多一个账号。这里同时比原始输入与历史值两套。
-    const inputRt = String(item.refreshToken || "");
-    const inputAt = String(item.accessToken || "");
-    // 同一批里可能重复：existingFull 会在每次成功写入后追加，保证批内去重
-    const dup = existingFull.find(
-      (a) =>
-        (uid && a.uid === uid) ||
-        (inputRt && (a.refreshToken === inputRt || a.prevRefreshToken === inputRt)) ||
-        (refreshToken && (a.refreshToken === refreshToken || a.prevRefreshToken === refreshToken)) ||
-        (inputAt && a.accessToken && a.accessToken === inputAt) ||
-        (accessToken && a.accessToken && a.accessToken === accessToken)
-    );
+    if (!tokens && !self?.uid) {
+      row.msg = "未能向官方确认账号身份，请通过扫码登录";
+      results.push(row);
+      continue;
+    }
+    const uid = String(self?.uid || wbJwtClaim(accessToken, "sub") || "");
+    const uin = String(self?.uin || "");
+    const identity = { uid, uin, region: usedRegion };
+    if (item.uid && uid && item.uid !== uid) {
+      row.msg = "导入资料与官方账号不一致，已取消保存";
+      results.push(row);
+      continue;
+    }
+    const matches = existingFull.filter((a) => sameWbIdentity(a, identity));
+    if (matches.length > 1) {
+      row.msg = "找到多个同身份记录，请在对应账号旁点「重新登录」";
+      results.push(row);
+      continue;
+    }
+    const dup = matches[0];
+    const nickname = dup?.label || item.nickname || self?.nickname || "";
     let acct;
     try {
       acct = await persistAccount(env, {
@@ -276,20 +227,20 @@ async function handleLoginToken(request, env) {
         authMode,
         accessExp,
         keepId: dup ? dup.id : "",
-        // 记下轮换前的旧值，下次导入同一份原始 token 时还能认出来
-        prevRefreshToken: inputRt && inputRt !== refreshToken ? inputRt : "",
       });
     } catch (e) {
       row.msg = e.message;
       results.push(row);
       continue;
     }
+    if (acct.authMode === "refresh" && !tokens) row.msg = "已保留原账号的续期配置";
     row.ok = true;
     row.id = acct.id;
     row.label = acct.label;
     row.region = acct.region;
     row.dup = !!dup;
-    existingFull.push(acct);
+    if (dup) existingFull[existingFull.indexOf(dup)] = acct;
+    else existingFull.push(acct);
     results.push(row);
   }
   const okCount = results.filter((r) => r.ok).length;

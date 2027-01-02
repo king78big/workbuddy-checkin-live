@@ -146,97 +146,159 @@ window.addEventListener("message", function (e) {
 
 /* ---------------- WorkBuddy 扫码登录（国内版 / 国际版） ---------------- */
 
-var wbState = "",
-  wbTimer = null;
+const wbQrHint = $("#wbQrStatus").textContent;
+let wbQrSession = null;
+
 function stopWbQr() {
-  if (wbTimer) {
-    clearInterval(wbTimer);
-    wbTimer = null;
+  const session = wbQrSession;
+  if (!session) return;
+  wbQrSession = null;
+  clearInterval(session.timer);
+  clearTimeout(session.timeout);
+  session.controller.abort();
+  session.button.disabled = false;
+  $("#wbQrStatus").textContent = wbQrHint;
+  if (session.accountId) checkinFeedback("");
+  try {
+    if (session.popup && !session.popup.closed) session.popup.close();
+  } catch {}
+}
+
+function wbQrNotice(session, message, warning = false, authUrl = "") {
+  const status = $("#wbQrStatus");
+  status.textContent = message;
+  const targets = [status];
+  // 余额卡上的重新登录入口也可能在 Trae 标签页中，状态同步到概览。
+  if (session.accountId) {
+    checkinFeedback(message, warning);
+    targets.push($("#checkinFeedback"));
+  }
+  if (authUrl) {
+    for (const target of targets) {
+      const link = document.createElement("a");
+      link.href = authUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "打开官方登录页";
+      target.append(" ", link);
+    }
+  }
+  if (session.accountId && (warning || authUrl)) {
+    const visible = targets.some((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+    });
+    if (!visible) $("#checkinFeedback").scrollIntoView({ block: "nearest" });
   }
 }
 
-function bindWbAdd(sel, region, regionName, winName) {
-  var btn = $(sel);
-  if (!btn) return;
-  btn.onclick = function () {
-    stopWbQr();
-    btn.disabled = true;
-    var old = btn.textContent;
-    btn.textContent = "获取中…";
-    showErr("wb", "");
-
-    /* 先同步开一个空窗口：官方登录页禁止被内嵌，只能整页打开；
-       又因为后面要等接口返回，异步里再开窗会被弹窗拦截 */
-    var win = window.open("about:blank", winName, "width=640,height=880");
-
-    api("/wb/api/login/start", { method: "POST", body: JSON.stringify({ region: region }) })
-      .then(function (d) {
-        wbState = d.state;
-        var opened = false;
-        if (win && !win.closed) {
-          try {
-            win.location.href = d.authUrl;
-            opened = true;
-          } catch (e) {
-            opened = false;
-          }
-        }
-        if (opened) {
-          $("#wbQrStatus").textContent =
-            "已在新窗口打开" + regionName + "登录页，完成登录后本页会自动保存账号。";
-        } else {
-          $("#wbQrStatus").innerHTML =
-            "新窗口被拦截了：" +
-            '<a href="' +
-            esc(d.authUrl) +
-            '" target="_blank" rel="noopener">点这里打开' +
-            regionName +
-            "登录页</a>";
-        }
-        btn.textContent = old;
-        btn.disabled = false;
-
-        var n = 0;
-        wbTimer = setInterval(function () {
-          if (n++ > 150) {
-            stopWbQr();
-            $("#wbQrStatus").textContent = "登录会话已过期，请重新点「" + old + "」";
-            return;
-          }
-          api("/wb/api/login/poll?state=" + encodeURIComponent(wbState))
-            .then(function (r) {
-              if (r.status === "ok") {
-                stopWbQr();
-                if (win && !win.closed) {
-                  try {
-                    win.close();
-                  } catch (e) {}
-                }
-                $("#wbQrStatus").textContent = regionName + "登录成功，已保存为「" + r.label + "」";
-                load("wb");
-              }
-            })
-            .catch(function (e) {
-              stopWbQr();
-              $("#wbQrStatus").textContent = String(e.message || e);
-            });
-        }, 2500);
-      })
-      .catch(function (e) {
-        if (win && !win.closed) {
-          try {
-            win.close();
-          } catch (err) {}
-        }
-        showErr("wb", e);
-        btn.textContent = old;
-        btn.disabled = false;
-      });
-  };
+function finishWbQr(session, message, warning = false) {
+  if (session !== wbQrSession) return;
+  stopWbQr();
+  wbQrNotice(session, message, warning);
 }
 
-bindWbAdd("#wbQr", "cn", "国内版", "wb-login-cn");
-bindWbAdd("#wbQrIntl", "intl", "国际版", "wb-login-intl");
+async function pollWbQr(session) {
+  if (session !== wbQrSession) return;
+  if (session.popup?.closed) {
+    finishWbQr(session, "登录窗口已关闭，可重新发起扫码。", true);
+    return;
+  }
+  if (!session.state || session.polling) return;
+  session.polling = true;
+  try {
+    const result = await api("/wb/api/login/poll?state=" + encodeURIComponent(session.state), {
+      signal: session.controller.signal,
+    });
+    if (session !== wbQrSession || result.status === "pending") return;
+    if (result.status !== "ok") throw Error(result.error || "登录未完成，请重新扫码");
+    if (session.accountId && (!result.reconnected || result.id !== session.accountId)) {
+      throw Error("未确认原账号重新登录成功，请刷新账号列表");
+    }
+    const label = session.label || result.label;
+    const message = session.accountId
+      ? "「" + label + "」已重新登录"
+      : session.regionName + "登录成功，已保存为「" + label + "」";
+    finishWbQr(session, message);
+    await Promise.all([load("wb"), loadBal(true), loadTrend()]);
+  } catch (e) {
+    finishWbQr(session, String(e.message || e), true);
+  } finally {
+    session.polling = false;
+  }
+}
+
+async function startWbQr(button, region, account) {
+  if (!state.tok || button.disabled) return;
+  const accountId = account?.id;
+  const current = wbQrSession;
+  if (
+    current?.popup &&
+    !current.popup.closed &&
+    current.accountId === accountId &&
+    current.region === region
+  ) {
+    current.popup.focus?.();
+    return;
+  }
+  stopWbQr();
+  const session = {
+    button,
+    region,
+    accountId,
+    label: account?.label || accountId,
+    regionName: region === "intl" ? "国际版" : "国内版",
+    controller: new AbortController(),
+  };
+  wbQrSession = session;
+  button.disabled = true;
+  showErr("wb", "");
+  const target = session.regionName + (accountId ? "「" + session.label + "」" : "");
+  wbQrNotice(session, "正在获取" + target + "登录页…");
+
+  // 在点击事件内同步打开窗口，登录页地址稍后从接口取得。
+  try {
+    session.popup = window.open("about:blank", "_blank", "width=640,height=880");
+    if (session.popup) session.popup.opener = null;
+  } catch {}
+  session.timer = setInterval(() => pollWbQr(session), 2500);
+  session.timeout = setTimeout(() => finishWbQr(session, "登录超时，请重新扫码。", true), 375_000);
+  try {
+    const data = await api("/wb/api/login/start", {
+      method: "POST",
+      body: JSON.stringify(accountId ? { region, accountId } : { region }),
+      signal: session.controller.signal,
+    });
+    if (session !== wbQrSession) return;
+    if (!data.state || !/^https:\/\//i.test(data.authUrl)) throw Error("未取得官方登录页，请重试");
+    session.state = data.state;
+    button.disabled = false;
+    if (session.popup?.closed) return finishWbQr(session, "登录窗口已关闭，可重新发起扫码。", true);
+    if (session.popup) {
+      session.popup.location.href = data.authUrl;
+      wbQrNotice(session, "请在新窗口完成" + target + "登录。");
+    } else {
+      wbQrNotice(session, "弹窗被拦截，请登录" + target + "。", true, data.authUrl);
+    }
+  } catch (e) {
+    finishWbQr(session, String(e.message || e), true);
+  }
+}
+
+$("#wbQr").onclick = (event) => startWbQr(event.currentTarget, "cn");
+$("#wbQrIntl").onclick = (event) => startWbQr(event.currentTarget, "intl");
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-wb-reauth]");
+  if (!button || !state.tok) return;
+  event.preventDefault();
+  const account = state.data.wb?.accounts?.find((item) => item.id === button.dataset.wbReauth);
+  if (!account?.id) {
+    checkinFeedback("未找到原账号，请刷新 WorkBuddy 列表后重试。", true);
+    return;
+  }
+  startWbQr(button, account.region === "intl" ? "intl" : "cn", account);
+});
+window.addEventListener("pagehide", stopWbQr);
 
 /* ---------------- WorkBuddy 令牌登录（粘贴 token） ---------------- */
 function wbTokStatus(msg, isErr) {
@@ -260,7 +322,8 @@ $("#wbTokSave").onclick = function () {
       var lines = [];
       (d.results || []).forEach(function (r) {
         var nm = r.label || r.nickname || (r.uid ? r.uid.slice(0, 8) : "未命名");
-        if (r.ok) lines.push("✅ " + nm + (r.dup ? "（已更新）" : "（新增）"));
+        if (r.ok)
+          lines.push("✅ " + nm + (r.dup ? "（已更新）" : "（新增）") + (r.msg ? " · " + r.msg : ""));
         else lines.push("❌ " + nm + "：" + (r.msg || "不可用"));
       });
       var head =

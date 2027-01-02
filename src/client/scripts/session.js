@@ -4,6 +4,7 @@ function api(path, opts) {
   return fetch(path, {
     method: opts.method || "GET",
     body: opts.body,
+    signal: opts.signal,
     headers: { "Content-Type": "application/json", "X-Admin-Token": state.tok },
   }).then(function (res) {
     return res
@@ -12,7 +13,7 @@ function api(path, opts) {
         return { error: "响应无法解析" };
       })
       .then(function (data) {
-        if (state.tok !== session) throw new Error("登录状态已变化");
+        if (opts.signal?.aborted || state.tok !== session) throw new Error("登录状态已变化");
         if (res.status === 401) {
           var msg = data.error || "登录已失效，请重新登录";
           logout(msg);
@@ -79,6 +80,7 @@ function logout(msg) {
   state.tools = null;
   $("#scheduleNote").textContent = "Trae · WorkBuddy";
   stopWbQr();
+  $("#wbQrStatus").textContent = wbQrHint;
   state.tok = "";
   state.data = { trae: null, wb: null };
   try { localStorage.removeItem(PWD_KEY); } catch {}

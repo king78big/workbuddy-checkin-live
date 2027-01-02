@@ -755,3 +755,53 @@ body.has-upd .topbar {
 }
 #balMeta:hover { color: var(--blue); }
 #balMeta:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+
+/* 重新登录是账号级操作，避免与删除按钮挤在一列。 */
+button.reauth-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  padding: 4px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+button.reauth-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+button.reauth-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+button.reauth-link:disabled { opacity: .6; cursor: progress; }
+.list td.st button.reauth-link {
+  display: inline-flex;
+  margin: 0;
+  gap: 4px;
+  padding: 5px 9px;
+  color: var(--orange-ink);
+  background: var(--orange-bg);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.list td.st button.reauth-link::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.list td.st button.reauth-link:hover {
+  color: var(--blue);
+  background: var(--seg-bg);
+  text-decoration: none;
+}
+.list td.st .tag + button.reauth-link { margin-top: 4px; }
+@media (max-width: 760px) {
+  .list td.st .tag + button.reauth-link { margin: 0 0 0 6px; }
+  button.reauth-link { min-height: 32px; }
+}

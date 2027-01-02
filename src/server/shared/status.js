@@ -8,6 +8,10 @@ function checkState(a, state = a.banState || "") {
 }
 function conciseMessage(value) {
   const msg = String(value || "");
+  if (/^续期不可用，请重新登录/.test(msg)) {
+    const code = /code=(\d{1,8})\b/.exec(msg)?.[1];
+    return "续期不可用，请重新登录" + (code ? " (code=" + code + ")" : "");
+  }
   if (/HTTP 401/i.test(msg)) return "登录验证未通过 (401)";
   if (/HTTP 403/i.test(msg)) return "服务拒绝访问 (403)";
   if (/<(?:!doctype|html|head|body|title)/i.test(msg)) return "服务响应异常，请稍后重试";

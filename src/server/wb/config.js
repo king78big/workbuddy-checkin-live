@@ -11,11 +11,10 @@ const REGIONS = {
     name: "国际版",
     api: "https://www.workbuddy.ai",
     domain: "www.workbuddy.ai",
-    // 国际版没有签到活动，"保号"靠每天发一句话（每日活跃奖励）
+    // 国际版除签到外还记录每日活跃状态。
     activeModel: "deepseek-v4.1-flash",
     activePrompt: "你好",
   },
 };
 const regionOf = (r) => REGIONS[String(r ?? "").trim()] || REGIONS.cn;
-const API = REGIONS.cn.api;
 export { regionOf };

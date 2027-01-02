@@ -126,7 +126,7 @@ async function handleBanCheck(request, env, onlyId) {
     const region = regionOf(a.region).key;
     const row = { id: a.id, label: a.label, region };
     try {
-      const t = await ensureAccessToken(env, a, region, true);
+      const t = await ensureAccessToken(env, a, region);
       await applyWbSession(env, a, t, true);
       const v = await detectBan(t.accessToken, a.uid || uidFromToken(t.accessToken), region);
       // 同 Trae 侧：状态没变就不写，否则每小时一轮把 KV 写入额度烧光。

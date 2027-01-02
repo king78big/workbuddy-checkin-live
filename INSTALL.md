@@ -23,7 +23,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
-点按钮部署 `main`（当前 v3.3.1）→ 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后配置 `CRON_SECRET` 用于历史快照和外部调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
+点按钮部署 `main`（当前 v3.3.2）→ 登录 Cloudflare → 填 `ADMIN_TOKEN`（页面登录密码）、`MASTER_KEY`（加密密钥，下方有生成方法）。部署后配置 `CRON_SECRET` 用于历史快照和外部调用。只在启用 GitHub 双通道时配置 `GH_PAT`。
 
 首次使用前检查 `KV` 绑定。将 `SELF` 服务绑定指向自己的 Worker，`SELF_ORIGIN` 可以留空。未配置 `SELF` 时，备用地址只能填写自己部署的 Worker HTTPS 地址。
 
@@ -95,6 +95,12 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 国内版点「添加账号（国内版）」，在官方登录页用微信扫码确认。国际版点「添加账号（国际版）」，使用 WorkBuddy 国际站账号登录。登录完成后，账号会自动保存。
 
 > 官方登录页禁止被内嵌，所以开的是新窗口。
+
+### 已有账号需要重新登录
+
+点余额行或 WorkBuddy 账号行的「重新登录」，通过官方页面登录原账号。系统会核对区域和官方账号 ID，并保留备注、分组与已有签到记录。身份不符时原记录不变。完成登录后检查当日状态，若尚未签到可点「全部签到」。
+
+部分账号余额不可用时，首页会显示其余账号的小计和缺失数量。账号行的「上次记录」仅供参考。后台查询遇到明确的续期拒绝会暂停 30 分钟，期间仍按设定时间执行签到。
 
 ### WorkBuddy（不想扫码时用令牌登录）
 
@@ -200,7 +206,7 @@ wrangler deploy --no-bundle
 
 > 仓库中的 `worker.js` 可以直接部署。若自行修改了 `src/`，请在部署前依次运行 `npm ci` 安装依赖、`npm run build` 生成 `worker.js` 和 `docs/index.html`、`npm test` 检查构建一致性。详见[开发指南](CONTRIBUTING.md)。
 
-升级至 **v3.3.1** 时还要检查[定时触发器](#设置自动签到)，将旧表达式替换成 `*/5 * * * *`。如果只更新了 Worker 代码，请在 Cloudflare 控制台同步修改触发器。
+升级至 **v3.3.2** 时还要检查[定时触发器](#设置自动签到)，将旧表达式替换成 `*/5 * * * *`。如果只更新了 Worker 代码，请在 Cloudflare 控制台同步修改触发器。
 
 刷新控制台，在页脚确认版本号。若有临期积分，展开「即将到期」可按账号和包名查看未来 15 天的到期时间线，3 天内到期的批次会标为紧急。时间按北京时间显示，已过期积分不计入合计。
 

@@ -7,6 +7,33 @@ import { growthActivate, resourceSummary } from "./activity.js";
 import { authHeader, checkinStatus, doCheckin, wbAuthorized, wbFetch } from "./client.js";
 import { regionOf } from "./config.js";
 
+// 控制台会定时刷新余额。只有明确需要重新授权时才暂停后台查询，正常签到仍独立执行。
+// 提示与当前登录记录关联，续期、成功签到或重新扫码后旧提示自动失效。
+const LOGIN_NOTICE_SECONDS = 30 * 60;
+
+function loginRevision(acct) {
+  return [acct.tokenRefreshedAt || 0, acct.lastOkDate || "", acct.createdAt || 0].join("/");
+}
+
+async function warnLogin(env, acct, error) {
+  const notice = {
+    revision: loginRevision(acct),
+    until: Date.now() + LOGIN_NOTICE_SECONDS * 1000,
+    message: conciseMessage(error.message),
+  };
+  await env.WB_KV.put("login-needed:" + acct.id, JSON.stringify(notice), {
+    expirationTtl: LOGIN_NOTICE_SECONDS,
+  }).catch(() => null);
+}
+
+async function recentLoginWarning(env, acct) {
+  try {
+    const notice = JSON.parse(await env.WB_KV.get("login-needed:" + acct.id));
+    if (notice?.revision === loginRevision(acct) && notice.until > Date.now()) return notice.message;
+  } catch {}
+  return "";
+}
+
 async function signinOne(env, acct, { force = false } = {}) {
   const now = Date.now();
   const today = new Date(now + 8 * 3600 * 1e3).toISOString().slice(0, 10);
@@ -23,6 +50,7 @@ async function signinOne(env, acct, { force = false } = {}) {
       doCheckin(token, region)
     ));
   } catch (e) {
+    if (e.fatal) await warnLogin(env, acct, e);
     acct.lastState = e.fatal ? "token_dead" : "error";
     acct.lastMsg =
       e.status === 401 && !e.fatal ? "登录验证未通过 (401)，请稍后重试" : conciseMessage(e.message);
@@ -54,7 +82,7 @@ async function signinOne(env, acct, { force = false } = {}) {
       const st = await checkinStatus(tokens.accessToken, region);
       if (st.ok) {
         streak = st.data.streak_days ?? null;
-        if (total == null) total = st.data.total_credits ?? null;
+        // total_credits 是累计签到积分，余额接口不可用时保留上一笔余额快照。
         // today_credit 是当日已发放的积分（含补签、连签奖励），比 daily_credit 更贴近真实增量。
         // 只认正数：上游在「今天还没发分」时可能给 0 占位，若当成有效值回填，
         // 会把先前记下的真实 +100 覆盖成 +0。
@@ -119,6 +147,11 @@ async function handleProbe(request, env, onlyId) {
       tokenRefreshedAt: acct.tokenRefreshedAt || null,
       authMode: acct.authMode === "token" ? "token" : "refresh",
     };
+    const warning = await recentLoginWarning(env, acct);
+    if (warning) {
+      out.push({ ...row, needsLogin: true, error: warning });
+      continue;
+    }
     try {
       const probeDay = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
       const statusPath = "/v2/billing/meter/checkin-activity-status";
@@ -227,7 +260,11 @@ async function handleProbe(request, env, onlyId) {
         }
       } catch {}
     } catch (e) {
-      row.error = String((e && e.message) || e);
+      row.error = conciseMessage(e?.message || e);
+      if (e.fatal) {
+        row.needsLogin = true;
+        await warnLogin(env, acct, e);
+      }
     }
     out.push(row);
   }

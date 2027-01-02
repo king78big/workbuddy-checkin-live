@@ -1,6 +1,6 @@
 {
   "name": "workbuddy-checkin",
-  "version": "3.3.1",
+  "version": "3.3.2",
   "private": true,
   "type": "module",
   "description": "Trae + WorkBuddy 每日签到（Cloudflare Worker + KV + Cron）",
@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "check:build": "node tools/build.mjs --check",
-    "test": "node tools/build.mjs --check && node tools/check-page.mjs && node tools/verify-demo-page.mjs && node tools/test-expiry-text.mjs && node --test tools/deploy-test.mjs tools/balance-test.mjs tools/expiry-test.mjs tools/auth-test.mjs tools/backend-test.mjs tools/cron-test.mjs",
+    "test": "node tools/build.mjs --check && node tools/check-page.mjs && node tools/verify-demo-page.mjs && node tools/test-expiry-text.mjs && node --test \"tools/*-test.mjs\"",
     "deploy": "node tools/build.mjs && wrangler deploy"
   },
   "cloudflare": {

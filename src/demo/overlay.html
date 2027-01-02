@@ -342,6 +342,21 @@
     input.autocomplete='off';
     input.value=value;
   }
+  // 演示页只更新虚构账号，不打开任何真实授权页面。
+  document.addEventListener('click', event => {
+    const button=event.target.closest('button[data-wb-reauth]');
+    if(!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const row=db.accounts.wb.find(a=>a.id===button.dataset.wbReauth);
+    if(!row) return;
+    row.lastState=row.lastOkDate===bjDate()?'already':'new';
+    row.lastMsg='已模拟重新登录';
+    if(row.banState==='token_dead') row.banState='';
+    save('模拟重新登录');
+    checkinFeedback('已模拟更新「'+row.label+'」的登录状态');
+    window.load('wb').then(()=>loadBal(true));
+  },true);
   sampleOnly($('#traeQrUrl'),'');
   for(const [selector,k,region] of [['#traeQr','trae'],['#wbQr','wb','cn'],['#wbQrIntl','wb','intl']]){
     const status=$('#'+k+'QrStatus');

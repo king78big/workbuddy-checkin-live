@@ -784,6 +784,10 @@ function checkState(a, state = a.banState || "") {
 }
 function conciseMessage(value) {
   const msg = String(value || "");
+  if (/^续期不可用，请重新登录/.test(msg)) {
+    const code = /code=(\d{1,8})\b/.exec(msg)?.[1];
+    return "续期不可用，请重新登录" + (code ? " (code=" + code + ")" : "");
+  }
   if (/HTTP 401/i.test(msg)) return "登录验证未通过 (401)";
   if (/HTTP 403/i.test(msg)) return "服务拒绝访问 (403)";
   if (/<(?:!doctype|html|head|body|title)/i.test(msg)) return "服务响应异常，请稍后重试";
@@ -2522,13 +2526,12 @@ var REGIONS = {
     name: "国际版",
     api: "https://www.workbuddy.ai",
     domain: "www.workbuddy.ai",
-    // 国际版没有签到活动，"保号"靠每天发一句话（每日活跃奖励）
+    // 国际版除签到外还记录每日活跃状态。
     activeModel: "deepseek-v4.1-flash",
     activePrompt: "你好"
   }
 };
 var regionOf = (r) => REGIONS[String(r ?? "").trim()] || REGIONS.cn;
-var API2 = REGIONS.cn.api;
 
 // src/server/wb/accounts.js
 var { sealRecord: sealRecord2, openRecord: openRecord2 } = recordCodec("WB_MASTER_KEY", "wb-signin/v1/account");
@@ -2591,6 +2594,7 @@ async function handleRemove2(request, env) {
   const id = String(body.id ?? "").trim();
   if (!id) return json({ error: "缺少 id" }, 400);
   await env.WB_KV.delete(acctKey(id));
+  await env.WB_KV.delete("login-needed:" + id).catch(() => null);
   const list = (await listAccounts2(env)).filter((x) => x.id !== id);
   await saveIndex2(env, list);
   const rk2 = env.ROOT_KV || null;
@@ -2672,16 +2676,18 @@ function jwtExpSec(token) {
     if (p.length !== 3) return 0;
     const b = p[1].replace(/-/g, "+").replace(/_/g, "/");
     const json3 = JSON.parse(atob(b + "=".repeat((4 - b.length % 4) % 4)));
-    return Number(json3 && json3.exp) || 0;
+    const exp = Number(json3?.exp);
+    if (!Number.isFinite(exp) || exp <= 0) return 0;
+    return exp >= 1e12 ? Math.floor(exp / 1e3) : exp;
   } catch {
     return 0;
   }
 }
-async function ensureAccessToken(env, acct, region, preferCache = false) {
+async function ensureAccessToken(env, acct, region) {
   const now = Math.floor(Date.now() / 1e3);
   const cached = String(acct.accessToken || "");
   const exp = jwtExpSec(cached) || Number(acct.accessExp) || 0;
-  if ((preferCache || acct.authMode === "token") && cached && exp && exp - 120 > now) {
+  if (cached && exp && exp - 120 > now) {
     return {
       accessToken: cached,
       refreshToken: acct.refreshToken || "",
@@ -2716,7 +2722,10 @@ function wbRenewalError(e) {
   if (e.storage) return e;
   const detail = [e.status ? "HTTP " + e.status : "", Number(e.code) ? "code=" + Number(e.code) : ""].filter(Boolean).join(", ");
   const msg = e.fatal ? "续期不可用，请重新登录" : "续期失败，请稍后重试";
-  return Object.assign(new Error(msg + (detail ? " (" + detail + ")" : "")), { fatal: !!e.fatal });
+  return Object.assign(new Error(msg + (detail ? " (" + detail + ")" : "")), {
+    fatal: !!e.fatal,
+    code: Number(e.code) || null
+  });
 }
 async function applyWbSession(env, acct, t, persist) {
   if (t.fromCache) return;
@@ -2730,7 +2739,7 @@ async function applyWbSession(env, acct, t, persist) {
 async function wbAuthorized(env, acct, region, readOnly, call) {
   let t;
   try {
-    t = await ensureAccessToken(env, acct, region, readOnly);
+    t = await ensureAccessToken(env, acct, region);
     await applyWbSession(env, acct, t, readOnly);
   } catch (e) {
     throw wbRenewalError(e);
@@ -2740,7 +2749,7 @@ async function wbAuthorized(env, acct, region, readOnly, call) {
   } catch (e) {
     if (e.status !== 401 || !t.fromCache) throw e;
     if (t.refreshIssue) throw wbRenewalError(t.refreshIssue);
-    if (!acct.refreshToken) throw wbRenewalError({ fatal: true, status: 401 });
+    if (!acct.refreshToken) throw e;
     try {
       t = { ...await refreshTokens2(acct.refreshToken, region), fromCache: false };
       await applyWbSession(env, acct, t, true);
@@ -3133,6 +3142,28 @@ async function resourceSummary(at, region = "cn") {
 }
 
 // src/server/wb/checkin.js
+var LOGIN_NOTICE_SECONDS = 30 * 60;
+function loginRevision(acct) {
+  return [acct.tokenRefreshedAt || 0, acct.lastOkDate || "", acct.createdAt || 0].join("/");
+}
+async function warnLogin(env, acct, error) {
+  const notice = {
+    revision: loginRevision(acct),
+    until: Date.now() + LOGIN_NOTICE_SECONDS * 1e3,
+    message: conciseMessage(error.message)
+  };
+  await env.WB_KV.put("login-needed:" + acct.id, JSON.stringify(notice), {
+    expirationTtl: LOGIN_NOTICE_SECONDS
+  }).catch(() => null);
+}
+async function recentLoginWarning(env, acct) {
+  try {
+    const notice = JSON.parse(await env.WB_KV.get("login-needed:" + acct.id));
+    if (notice?.revision === loginRevision(acct) && notice.until > Date.now()) return notice.message;
+  } catch {
+  }
+  return "";
+}
 async function signinOne2(env, acct, { force = false } = {}) {
   const now = Date.now();
   const today = new Date(now + 8 * 3600 * 1e3).toISOString().slice(0, 10);
@@ -3153,6 +3184,7 @@ async function signinOne2(env, acct, { force = false } = {}) {
       (token) => doCheckin(token, region)
     ));
   } catch (e) {
+    if (e.fatal) await warnLogin(env, acct, e);
     acct.lastState = e.fatal ? "token_dead" : "error";
     acct.lastMsg = e.status === 401 && !e.fatal ? "登录验证未通过 (401)，请稍后重试" : conciseMessage(e.message);
     acct.lastRun = now;
@@ -3180,7 +3212,6 @@ async function signinOne2(env, acct, { force = false } = {}) {
       const st = await checkinStatus(tokens.accessToken, region);
       if (st.ok) {
         streak = st.data.streak_days ?? null;
-        if (total == null) total = st.data.total_credits ?? null;
         const tc = creditValue(st.data.today_credit);
         if (tc !== null && tc > 0) todayCredit = tc;
         if ((st.data.today_checked_in === true || st.data.checked_in_today === true) && result.state === "error") {
@@ -3235,6 +3266,11 @@ async function handleProbe2(request, env, onlyId) {
       tokenRefreshedAt: acct.tokenRefreshedAt || null,
       authMode: acct.authMode === "token" ? "token" : "refresh"
     };
+    const warning = await recentLoginWarning(env, acct);
+    if (warning) {
+      out.push({ ...row, needsLogin: true, error: warning });
+      continue;
+    }
     try {
       const probeDay = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
       const statusPath = "/v2/billing/meter/checkin-activity-status";
@@ -3334,7 +3370,11 @@ async function handleProbe2(request, env, onlyId) {
       } catch {
       }
     } catch (e) {
-      row.error = String(e && e.message || e);
+      row.error = conciseMessage(e?.message || e);
+      if (e.fatal) {
+        row.needsLogin = true;
+        await warnLogin(env, acct, e);
+      }
     }
     out.push(row);
   }
@@ -3365,6 +3405,27 @@ async function handleRun2(request, env, force, onlyId) {
 }
 
 // src/server/wb/login.js
+function sameWbIdentity(previous, current) {
+  if (!previous || regionOf(previous.region).key !== current.region) return false;
+  const oldUid = String(previous.uid || uidFromToken(previous.accessToken) || "").trim();
+  const newUid = String(current.uid || "").trim();
+  const oldUin = String(previous.uin || "").trim();
+  const newUin = String(current.uin || "").trim();
+  if (oldUin && newUin && oldUin !== newUin) return false;
+  return !!oldUid && oldUid === newUid;
+}
+async function findWbIdentity(env, current) {
+  if (!current.uid) return null;
+  let match = null;
+  for (const entry of await listAccounts2(env)) {
+    if (entry.region && entry.region !== current.region) continue;
+    const old = await getAccount2(env, entry.id);
+    if (!sameWbIdentity(old, current)) continue;
+    if (match) throw Error("该身份对应多个账号，请在需要更新的账号旁点「重新登录」");
+    match = old;
+  }
+  return match;
+}
 async function persistAccount(env, {
   refreshToken,
   label,
@@ -3374,16 +3435,16 @@ async function persistAccount(env, {
   uin = "",
   authMode = "refresh",
   accessExp = 0,
-  keepId = "",
-  prevRefreshToken = ""
+  keepId = ""
 }) {
   const rg = regionOf(region);
   const id = keepId || randomId(9);
   const prev = keepId ? await getAccount2(env, keepId).catch(() => null) : null;
   if (keepId && !prev) throw Error("未能读取原账号，请刷新后重试");
+  if (prev && !sameWbIdentity(prev, { uid, uin, region: rg.key }))
+    throw Error("当前登录与原账号不一致，已保留原账号");
   let name = String(label ?? "").trim().slice(0, 40);
   if (!name && prev && prev.label) name = String(prev.label).slice(0, 40);
-  if (!name && accessToken) name = await fetchNickname(accessToken, rg.key);
   if (!name) name = `${rg.key === "intl" ? "Intl" : "账号"}-${id.slice(0, 4)}`;
   const acct = {
     ...prev || {},
@@ -3402,12 +3463,22 @@ async function persistAccount(env, {
     // 否则界面会误报「无法自动续期」，而续期能力其实还在。
     authMode: authMode === "token" && !(prev && prev.refreshToken && !refreshToken) ? "token" : "refresh",
     accessToken: String(accessToken || prev && prev.accessToken || ""),
-    accessExp: Number(accessExp) || prev && prev.accessExp || 0,
-    // 留着上一次的 refresh_token：它会随每次续期轮换，
-    // 不记旧值的话，用户拿同一份 token 再导一次就认不出是同一个账号了。
-    prevRefreshToken: String(prevRefreshToken || prev && prev.refreshToken || "")
+    accessExp: Number(accessExp) || 0
   };
+  delete acct.prevRefreshToken;
+  if (prev) {
+    if (prev.lastState === "token_dead" || prev.lastState === "error" && /续期|登录验证|401/.test(prev.lastMsg || "")) {
+      const signed = prev.lastOkDate === bjDateKey();
+      acct.lastState = signed ? "already" : "new";
+      acct.lastMsg = signed ? "今日已签" : "登录已更新，等待签到";
+    }
+    if (prev.banState === "token_dead") {
+      acct.banState = "";
+      acct.banCode = acct.banMsg = acct.banProbe = null;
+    }
+  }
   await saveIndexedAccount2(env, acct);
+  if (prev) await env.WB_KV.delete("login-needed:" + acct.id).catch(() => null);
   return acct;
 }
 async function requestLoginState(region = "cn") {
@@ -3447,26 +3518,16 @@ async function pollLoginToken(state, region = "cn") {
   if (json3?.code === 0 && json3?.data?.accessToken) return { tokens: json3.data };
   throw new Error(`轮询登录结果失败 code=${json3?.code} ${json3?.msg ?? ""} (HTTP ${status})`);
 }
-async function fetchNickname(at, region = "cn") {
-  const rg = regionOf(region);
-  try {
-    const { json: json3 } = await wbFetch("/v2/accounts", {
-      method: "GET",
-      headers: { ...authHeader(at), "X-Domain": rg.domain },
-      region: rg.key
-    });
-    const list = json3?.data?.accounts ?? json3?.data;
-    const first = Array.isArray(list) ? list[0] : null;
-    return String(first?.nickname ?? first?.nickName ?? "").trim();
-  } catch {
-    return "";
-  }
-}
 async function handleLoginStart2(request, env) {
   const body = await readBody(request);
-  const region = regionOf(body.region).key;
+  const accountId = String(body.accountId || "").trim();
+  const target = accountId ? await getAccount2(env, accountId) : null;
+  if (accountId && !target) return json({ error: "原账号不存在，请刷新列表" }, 404);
+  const region = regionOf(body.region || target?.region).key;
+  if (target && regionOf(target.region).key !== region)
+    return json({ error: "登录区域与原账号不一致" }, 409);
   const { state, authUrl } = await requestLoginState(region);
-  await env.WB_KV.put(`login:${state}`, JSON.stringify({ ts: Date.now(), region }), {
+  await env.WB_KV.put(`login:${state}`, JSON.stringify({ ts: Date.now(), region, accountId }), {
     expirationTtl: 900
   });
   return json({ ok: true, state, authUrl, region });
@@ -3477,28 +3538,59 @@ async function handleLoginPoll2(request, env) {
   if (!state) return json({ error: "缺少 state" }, 400);
   const known = await env.WB_KV.get(`login:${state}`);
   if (!known) return json({ error: "登录会话已过期，请重新获取二维码" }, 400);
-  let region = "cn";
+  let box;
   try {
-    const box = JSON.parse(known);
-    if (box && typeof box === "object" && box.region) region = regionOf(box.region).key;
+    box = JSON.parse(known);
   } catch {
+    return json({ error: "登录信息无效，请重新获取二维码" }, 400);
   }
+  const region = regionOf(box?.region).key;
+  const accountId = String(box?.accountId || "");
   const r = await pollLoginToken(state, region);
   if (r.pending) return json({ status: "pending" });
   const rt = String(r.tokens.refreshToken ?? "").trim();
   if (!rt) return json({ error: "登录成功但服务端没返回 refreshToken" }, 502);
+  const accessToken = r.tokens.accessToken;
+  const info = await fetchSelfInfo(accessToken, region);
+  const uid = String(uidFromToken(accessToken) || info?.uid || "").trim();
+  const uin = String(info?.uin || "").trim();
+  const identity = { uid, uin, region };
+  let previous;
+  try {
+    previous = accountId ? await getAccount2(env, accountId) : await findWbIdentity(env, identity);
+  } catch (e) {
+    return json({ error: e.message || "读取账号失败" }, 503);
+  }
+  if (accountId && (!previous || !sameWbIdentity(previous, identity))) {
+    await env.WB_KV.delete(`login:${state}`).catch(() => null);
+    return json(
+      {
+        error: previous ? "未能确认是同一账号，未覆盖任何记录。请使用原账号重新登录。" : "原账号已删除，请刷新列表"
+      },
+      previous ? 409 : 404
+    );
+  }
   let acct;
   try {
     acct = await persistAccount(env, {
+      ...identity,
+      accessToken,
       refreshToken: rt,
-      accessToken: r.tokens.accessToken,
-      region
+      accessExp: jwtExpSec(accessToken) || (Number(r.tokens.expiresIn) > 0 ? Math.floor(Date.now() / 1e3) + Number(r.tokens.expiresIn) : 0),
+      keepId: previous?.id || "",
+      label: previous?.label || info?.nickname || ""
     });
   } catch (e) {
     return json({ error: e.message }, 503);
   }
-  await env.WB_KV.delete(`login:${state}`);
-  return json({ status: "ok", id: acct.id, label: acct.label, region: acct.region });
+  await env.WB_KV.delete(`login:${state}`).catch(() => null);
+  return json({
+    status: "ok",
+    id: acct.id,
+    label: acct.label,
+    region: acct.region,
+    reconnected: !!previous
+  });
 }
 async function fetchSelfInfo(at, region = "cn") {
   const rg = regionOf(region);
@@ -3510,7 +3602,7 @@ async function fetchSelfInfo(at, region = "cn") {
     });
     const list = json3?.data?.accounts ?? json3?.data;
     const arr = Array.isArray(list) ? list : [];
-    const pick = arr.find((x) => x && x.lastLogin === true) || arr[0] || null;
+    const pick = arr.find((x) => x && x.lastLogin === true) || (arr.length === 1 ? arr[0] : null);
     if (!pick) return null;
     return {
       uid: String(pick.uid ?? ""),
@@ -3640,7 +3732,7 @@ async function handleBanCheck2(request, env, onlyId) {
     const region = regionOf(a.region).key;
     const row = { id: a.id, label: a.label, region };
     try {
-      const t = await ensureAccessToken(env, a, region, true);
+      const t = await ensureAccessToken(env, a, region);
       await applyWbSession(env, a, t, true);
       const v = await detectBan2(t.accessToken, a.uid || uidFromToken(t.accessToken), region);
       const changed = a.banState !== v.state || (a.banMsg || "") !== (v.msg || "") || (a.banCode || null) !== (v.code || null) || (a.banResetAt || null) !== (v.resetAt || null);
@@ -3669,28 +3761,11 @@ async function handleBanCheck2(request, env, onlyId) {
 }
 
 // src/server/wb/transfer.js
-function wbJwtExpSec(token) {
-  try {
-    const part = String(token || "").split(".")[1] || "";
-    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const bin = atob(b64 + "=".repeat((4 - b64.length % 4) % 4));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const j = JSON.parse(new TextDecoder().decode(bytes));
-    let v = Number(j.exp || 0) || 0;
-    if (v > 1e12) v = Math.floor(v / 1e3);
-    return v;
-  } catch {
-    return 0;
-  }
-}
 function wbJwtClaim(token, key) {
   try {
     const seg = String(token || "").split(".")[1];
     if (!seg) return "";
-    const pad = seg.replace(/-/g, "+").replace(/_/g, "/");
-    const b64 = pad + "===".slice((pad.length + 3) % 4);
-    const o = JSON.parse(atob(b64));
+    const o = JSON.parse(dec.decode(b64urlDecode(seg)));
     const v = o ? o[key] : "";
     return v === void 0 || v === null ? "" : String(v);
   } catch {
@@ -3709,8 +3784,8 @@ async function handleExportAccounts2(request, env, onlyId) {
     const domain = reg === "intl" ? "www.workbuddy.ai" : "www.codebuddy.cn";
     const accTok = a.accessToken || "";
     const refTok = a.refreshToken || "";
-    const expSec = Number(a.accessExp || 0) || wbJwtExpSec(accTok);
-    const refExpSec = wbJwtExpSec(refTok);
+    const expSec = Number(a.accessExp || 0) || jwtExpSec(accTok);
+    const refExpSec = jwtExpSec(refTok);
     const jwtUid2 = wbJwtClaim(accTok, "sub");
     const jwtNick = wbJwtClaim(accTok, "nickname");
     const uidOut = String(a.uid || jwtUid2 || "");
@@ -3778,14 +3853,12 @@ function normalizeTokenAccounts(raw) {
       uid: String(acc.uid || r.uid || "").trim(),
       nickname: String(acc.nickname || r.nickname || "").trim(),
       uin: String(acc.uin || r.uin || "").trim(),
-      expiresAt: Number(auth.expiresAt || r.expiresAt || 0) || 0
+      domain: String(r.domain || auth.domain || "").toLowerCase()
     });
   }
   const seen = /* @__PURE__ */ new Set();
   return out.filter((a) => {
-    let k = a.uid ? "u:" + a.uid : "";
-    if (!k && a.accessToken) k = "a:" + a.accessToken.slice(-24);
-    if (!k && a.refreshToken) k = "r:" + a.refreshToken.slice(-24);
+    const k = a.refreshToken || a.accessToken;
     if (!k) return false;
     if (seen.has(k)) return false;
     seen.add(k);
@@ -3812,7 +3885,7 @@ async function handleLoginToken(request, env) {
   }
   const list = normalizeTokenAccounts(payload);
   if (!list.length) return json({ error: "没解析出账号（缺 access_token）" }, 400);
-  let region = regionOf(body.region).key;
+  const region = regionOf(body.region).key;
   const existing = await listAccounts2(env);
   const existingFull = [];
   for (const m of existing) {
@@ -3823,47 +3896,19 @@ async function handleLoginToken(request, env) {
   for (const item of list) {
     const row = { uid: item.uid, nickname: item.nickname, ok: false, msg: "", id: null };
     let tokens = null;
-    let primary = region;
-    try {
-      const rawTok = String(item.refreshToken || item.accessToken || "");
-      const pj = rawTok.split(".");
-      if (pj.length === 3) {
-        const b64 = pj[1].replace(/-/g, "+").replace(/_/g, "/");
-        const js = JSON.parse(atob(b64 + "=".repeat((4 - b64.length % 4) % 4)));
-        const iss = String(js.iss || "");
-        if (iss.includes("workbuddy.ai")) primary = "intl";
-        else if (iss.includes("codebuddy.cn") || iss.includes("copilot.tencent.com")) primary = "cn";
-      }
-    } catch {
-    }
-    let usedRegion = primary;
-    const rtCandidates = [item.refreshToken, item.accessToken].filter((x) => x && String(x).length > 40);
-    for (const cand of rtCandidates) {
+    const issuer = wbJwtClaim(item.accessToken, "iss") || wbJwtClaim(item.refreshToken, "iss") || item.domain || "";
+    const usedRegion = issuer.includes("workbuddy.ai") ? "intl" : issuer.includes("codebuddy.cn") || issuer.includes("copilot.tencent.com") ? "cn" : region;
+    if (item.refreshToken) {
       try {
-        tokens = await refreshTokens2(cand, primary);
-        usedRegion = primary;
-        row.msg = "";
-        break;
-      } catch (e) {
-        row.msg = String(e && e.message || e);
-        const gwReject = /(HTTP 401|HTTP 403)/.test(row.msg) && /APISIX|Authorization Required|not JSON|\u4E0D\u662F JSON/i.test(row.msg);
-        if (gwReject) {
-          const other = primary === "cn" ? "intl" : "cn";
-          try {
-            tokens = await refreshTokens2(cand, other);
-            usedRegion = other;
-            row.msg = "";
-            break;
-          } catch (e2) {
-            row.msg = String(e2 && e2.message || e2);
-          }
-        }
+        tokens = await refreshTokens2(item.refreshToken, usedRegion);
+      } catch (error) {
+        row.msg = error.fatal ? "续期不可用，请重新登录" : "暂时无法续期，请稍后重试";
       }
     }
     let authMode = "refresh";
-    let accessToken = tokens ? tokens.accessToken : item.accessToken;
-    let refreshToken = tokens ? tokens.refreshToken || item.refreshToken : item.refreshToken;
-    let accessExp = tokens ? jwtExpSec(tokens.accessToken) || Math.floor(Date.now() / 1e3) + (Number(tokens.expiresIn) || 0) : jwtExpSec(item.accessToken);
+    const accessToken = tokens ? tokens.accessToken : item.accessToken;
+    const refreshToken = tokens?.refreshToken || "";
+    const accessExp = tokens ? jwtExpSec(tokens.accessToken) || Math.floor(Date.now() / 1e3) + (Number(tokens.expiresIn) || 0) : jwtExpSec(item.accessToken);
     if (!tokens) {
       if (!accessExp || accessExp <= Math.floor(Date.now() / 1e3)) {
         row.msg = row.msg || "access_token 已过期且 refresh_token 不可用";
@@ -3874,14 +3919,27 @@ async function handleLoginToken(request, env) {
       row.msg = "access_token 可用，但无法自动续期（到期后需重新粘贴）";
     }
     const self = await fetchSelfInfo(accessToken, usedRegion);
-    const uid = item.uid || self && self.uid || "";
-    const uin = item.uin || self && self.uin || "";
-    let nickname = item.nickname || self && self.nickname || "";
-    const inputRt = String(item.refreshToken || "");
-    const inputAt = String(item.accessToken || "");
-    const dup = existingFull.find(
-      (a) => uid && a.uid === uid || inputRt && (a.refreshToken === inputRt || a.prevRefreshToken === inputRt) || refreshToken && (a.refreshToken === refreshToken || a.prevRefreshToken === refreshToken) || inputAt && a.accessToken && a.accessToken === inputAt || accessToken && a.accessToken && a.accessToken === accessToken
-    );
+    if (!tokens && !self?.uid) {
+      row.msg = "未能向官方确认账号身份，请通过扫码登录";
+      results.push(row);
+      continue;
+    }
+    const uid = String(self?.uid || wbJwtClaim(accessToken, "sub") || "");
+    const uin = String(self?.uin || "");
+    const identity = { uid, uin, region: usedRegion };
+    if (item.uid && uid && item.uid !== uid) {
+      row.msg = "导入资料与官方账号不一致，已取消保存";
+      results.push(row);
+      continue;
+    }
+    const matches = existingFull.filter((a) => sameWbIdentity(a, identity));
+    if (matches.length > 1) {
+      row.msg = "找到多个同身份记录，请在对应账号旁点「重新登录」";
+      results.push(row);
+      continue;
+    }
+    const dup = matches[0];
+    const nickname = dup?.label || item.nickname || self?.nickname || "";
     let acct;
     try {
       acct = await persistAccount(env, {
@@ -3893,21 +3951,21 @@ async function handleLoginToken(request, env) {
         uin,
         authMode,
         accessExp,
-        keepId: dup ? dup.id : "",
-        // 记下轮换前的旧值，下次导入同一份原始 token 时还能认出来
-        prevRefreshToken: inputRt && inputRt !== refreshToken ? inputRt : ""
+        keepId: dup ? dup.id : ""
       });
     } catch (e) {
       row.msg = e.message;
       results.push(row);
       continue;
     }
+    if (acct.authMode === "refresh" && !tokens) row.msg = "已保留原账号的续期配置";
     row.ok = true;
     row.id = acct.id;
     row.label = acct.label;
     row.region = acct.region;
     row.dup = !!dup;
-    existingFull.push(acct);
+    if (dup) existingFull[existingFull.indexOf(dup)] = acct;
+    else existingFull.push(acct);
     results.push(row);
   }
   const okCount = results.filter((r) => r.ok).length;
@@ -4161,7 +4219,8 @@ function balanceRow(account, platform, now) {
     longTerm: longTerm || (platform === "wb" && remain > 0 ? 0 : null),
     note: empty ? "无可用积分" : first?.name || "",
     packs,
-    err: account.error || null
+    err: account.error || null,
+    ...account.needsLogin === true ? { needsLogin: true } : {}
   };
 }
 async function balancesOf(env) {
@@ -4401,6 +4460,18 @@ async function logPlatform(env, path, res) {
 }
 
 // src/server/services/history.js
+function retainCompleteBalance(entry, previous) {
+  if (entry.bal !== null || !entry.n || !Number.isFinite(previous.bal)) return;
+  if (!Array.isArray(previous.accs) || previous.accs.length !== entry.n) return;
+  const byId = new Map(previous.accs.map((a) => [String(a?.id), a?.bal]));
+  if (byId.size !== entry.n || !entry.accs.every((a) => Number.isFinite(byId.get(a.id)))) return;
+  const sum = [...byId.values()].reduce((total, value) => total + value, 0);
+  if (Math.abs(sum - previous.bal) > (entry.n + 1) * 5e-3 + 1e-8) return;
+  entry.bal = previous.bal;
+  entry.balanceAt = previous.balanceAt ?? null;
+  entry.balanceCount = entry.n;
+  for (const account of entry.accs) account.bal = byId.get(account.id);
+}
 async function snapshotHistory(env, nowTs) {
   const day = bjDateKey(nowTs);
   const out = { day, platforms: {} };
@@ -4418,18 +4489,21 @@ async function snapshotHistory(env, nowTs) {
   for (const [key, mod, e] of pairs) {
     try {
       const accounts = await platformAccounts(mod, e, env, "/" + key);
-      let gain = 0, bal = null, signed = 0, failures = 0, streak = 0;
-      const liveRows = balLive && balLive.platforms && balLive.platforms[key] ? balLive.platforms[key].rows || [] : [];
-      const liveById = {};
-      for (const r of liveRows) if (r && r.id) liveById[String(r.id)] = r;
+      let gain = 0, bal = 0, balanceCount = 0, signed = 0, failures = 0, streak = 0;
+      const platform = balLive?.platforms?.[key];
+      const liveRows = !platform?.error && Array.isArray(platform?.rows) ? platform.rows : [];
+      const liveById = new Map(liveRows.map((row) => [String(row.id), row]));
       const accs = [];
       for (const a of accounts) {
         const signedToday = a.signedToday === true || a.lastOkDate === day;
         const g = signedToday ? numOr(a.lastCredit) : null;
         if (g !== null) gain += g;
-        const live = liveById[String(a.id || "")];
-        const b = live && typeof live.remain === "number" ? live.remain : key === "trae" ? numOr(a.credits) : a.total !== void 0 ? numOr(a.total) : numOr(a.totalCredit);
-        if (b !== null) bal = (bal === null ? 0 : bal) + b;
+        const live = liveById.get(String(a.id));
+        const b = !live?.err && !live?.needsLogin && Number.isFinite(live?.remain) ? live.remain : null;
+        if (b !== null) {
+          bal += b;
+          balanceCount++;
+        }
         accs.push({
           id: String(a.id || ""),
           label: String(a.label || a.id || ""),
@@ -4441,12 +4515,12 @@ async function snapshotHistory(env, nowTs) {
         if (!signedToday && a.lastRun?.startsWith(day) && ["error", "token_dead"].includes(a.lastState))
           failures++;
       }
-      const liveTotal = balLive && balLive.platforms && balLive.platforms[key] ? numOr(balLive.platforms[key].total) : null;
-      if (liveTotal !== null) bal = liveTotal;
       const entry = {
         d: day,
         gain: round2(gain),
-        bal: bal === null ? null : round2(bal),
+        bal: balanceCount && balanceCount === accounts.length ? round2(bal) : null,
+        balanceCount,
+        balanceAt: balanceCount ? balLive.at : null,
         accs,
         n: accounts.length,
         s: signed,
@@ -4470,12 +4544,7 @@ async function snapshotHistory(env, nowTs) {
         entry.gain = round2(Math.max(numOr(prev.gain) || 0, entry.gain));
         entry.s = Math.max(numOr(prev.s) || 0, entry.s);
         entry.k = Math.max(numOr(prev.k) || 0, entry.k);
-        if (entry.bal === null && typeof prev.bal === "number" && Number.isFinite(prev.bal))
-          entry.bal = prev.bal;
-        if (!entry.accs.length && Array.isArray(prev.accs) && prev.accs.length) {
-          const curIds = new Set(accounts.map((x) => String(x && x.id || "")));
-          entry.accs = prev.accs.filter((x) => x && curIds.has(String(x.id || "")));
-        }
+        retainCompleteBalance(entry, prev);
         log[at] = entry;
       } else {
         log.push(entry);
@@ -4624,7 +4693,7 @@ async function runAll(env, force) {
 }
 
 // checkin:page
-var BUILD = "3.3.1";
+var BUILD = "3.3.2";
 var PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -7124,6 +7193,56 @@ body.has-upd .topbar {
 #balMeta:hover { color: var(--blue); }
 #balMeta:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 
+/* 重新登录是账号级操作，避免与删除按钮挤在一列。 */
+button.reauth-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  padding: 4px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+button.reauth-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+button.reauth-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+button.reauth-link:disabled { opacity: .6; cursor: progress; }
+.list td.st button.reauth-link {
+  display: inline-flex;
+  margin: 0;
+  gap: 4px;
+  padding: 5px 9px;
+  color: var(--orange-ink);
+  background: var(--orange-bg);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.list td.st button.reauth-link::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.list td.st button.reauth-link:hover {
+  color: var(--blue);
+  background: var(--seg-bg);
+  text-decoration: none;
+}
+.list td.st .tag + button.reauth-link { margin-top: 4px; }
+@media (max-width: 760px) {
+  .list td.st .tag + button.reauth-link { margin: 0 0 0 6px; }
+  button.reauth-link { min-height: 32px; }
+}
+
 /* Account tools */
 #toolbox .tool-grid {
   display: grid;
@@ -7908,7 +8027,7 @@ html[data-dark="1"] .exp-strip {
 
     <section class="hero">
       <div class="eyebrow">Daily Check-in</div>
-      <h1>签到概览<span class="ver-chip">v3.3.1</span></h1>
+      <h1>签到概览<span class="ver-chip">v3.3.2</span></h1>
       <div class="sub" id="scheduleNote">Trae · WorkBuddy</div>
       <div class="chips">
         <span class="chip"><i class="dot"></i>今日已签 <b id="statAll">—</b></span>
@@ -8034,7 +8153,7 @@ html[data-dark="1"] .exp-strip {
 
   </div>
 
-  <footer>签到控制台 · v3.3.1</footer>
+  <footer>签到控制台 · v3.3.2</footer>
 
 </div>
 <script>
@@ -8282,6 +8401,14 @@ function banRateActive(a) {
   return t > Date.now();
 }
 
+function needsWbLogin(a) {
+  if (!a || a.banState === "banned") return false;
+  const live = state.balRows?.wb?.[a.id];
+  if (live?.needsLogin) return true;
+  if (live && !live.err && typeof live.remain === "number") return false;
+  return a.banState === "token_dead" || (!a.signedToday && a.lastState === "token_dead");
+}
+
 function tagWb(a) {
   var ok = "已签";
   var idle = "今日未签";
@@ -8292,9 +8419,8 @@ function tagWb(a) {
   if (banRateActive(a)) return '<span class="tag t-warn">限流</span>';
   if (a.banState === "exhausted") return '<span class="tag t-bad">额度耗尽</span>';
   if (a.banState === "restricted") return '<span class="tag t-bad">受限</span>';
-  if (a.banState === "token_dead") return '<span class="tag t-bad">令牌失效</span>';
   if (a.signedToday) return '<span class="tag t-ok">' + ok + "</span>";
-  if (a.lastState === "token_dead") return '<span class="tag t-bad">令牌失效</span>';
+  if (needsWbLogin(a)) return '<span class="tag t-warn">待登录</span>';
   if (a.lastState === "error" && a.ranToday && /401/.test(a.lastMsg || ""))
     return '<span class="tag t-warn">验证失败</span>';
   if (a.lastState === "error" && a.ranToday) return '<span class="tag t-bad">' + bad + "</span>";
@@ -8348,7 +8474,7 @@ function banHintWb(a) {
 function msgWb(a) {
   if (a.banState === "banned") return "账号存在异常行为，已被限制使用（上游风控）";
   if (a.signedToday) return "";
-  if (a.lastState === "token_dead") return a.lastMsg || "";
+  if (a.lastState === "token_dead") return "";
   if (a.lastState === "error" && a.ranToday) return a.lastMsg || "";
   return "";
 }
@@ -8360,6 +8486,7 @@ function api(path, opts) {
   return fetch(path, {
     method: opts.method || "GET",
     body: opts.body,
+    signal: opts.signal,
     headers: { "Content-Type": "application/json", "X-Admin-Token": state.tok },
   }).then(function (res) {
     return res
@@ -8368,7 +8495,7 @@ function api(path, opts) {
         return { error: "响应无法解析" };
       })
       .then(function (data) {
-        if (state.tok !== session) throw new Error("登录状态已变化");
+        if (opts.signal?.aborted || state.tok !== session) throw new Error("登录状态已变化");
         if (res.status === 401) {
           var msg = data.error || "登录已失效，请重新登录";
           logout(msg);
@@ -8435,6 +8562,7 @@ function logout(msg) {
   state.tools = null;
   $("#scheduleNote").textContent = "Trae · WorkBuddy";
   stopWbQr();
+  $("#wbQrStatus").textContent = wbQrHint;
   state.tok = "";
   state.data = { trae: null, wb: null };
   try { localStorage.removeItem(PWD_KEY); } catch {}
@@ -8475,6 +8603,15 @@ function lastRunOf(list) {
     : list.length
       ? "暂无记录"
       : "暂无账号";
+}
+
+function accountBalanceCell(platform, account) {
+  const row = state.balRows?.[platform]?.[account.id];
+  const current = !row?.err && !row?.needsLogin && Number.isFinite(row?.remain);
+  const value = current ? row.remain : platform === "trae" ? account.credits : account.total;
+  if (!Number.isFinite(value)) return "—";
+  const note = !current ? "上次记录" : account.region === "intl" ? account.plan : "";
+  return esc(balNum(value)) + (note ? '<div class="hint">' + esc(note) + "</div>" : "");
 }
 
 function renderTrae(d) {
@@ -8522,7 +8659,7 @@ function renderTrae(d) {
           gain +
           "</td>" +
           '<td class="num" data-label="余额">' +
-          fmt(a.credits) +
+          accountBalanceCell("trae", a) +
           "</td>" +
           '<td class="time" data-label="上次运行">' +
           (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
@@ -8565,22 +8702,25 @@ function renderWb(d) {
     "<table><thead><tr><th>账号</th><th>状态</th><th>连签</th><th>本次</th><th>余额</th><th>上次运行</th><th></th></tr></thead><tbody>" +
     orderedAccounts("wb", d)
       .map(function (a) {
-        var m = msgWb(a);
+        const reauth = needsWbLogin(a);
+        const m = reauth ? "" : msgWb(a);
+        const loginAction = reauth
+          ? '<button type="button" class="reauth-link" data-wb-reauth="' +
+            esc(a.id) +
+            '" aria-label="重新登录 ' +
+            esc(a.label) +
+            '" title="通过官方登录页更新原账号，保留记录">重新登录</button>'
+          : "";
         var intl = a.region === "intl";
         var rgn = intl
           ? '<span class="rgn" title="国际版 www.workbuddy.ai">国际版</span>'
           : '<span class="rgn" title="国内版 copilot.tencent.com">国内版</span>';
         // 国际版没有连签活动，列意义改为「已保号天数 / 余额」；连签天数取 growth streak days，国内取签到 streak_days
         var c3 = a.streak == null ? "—" : a.streak + " 天";
-        // 本次获得：intl 只保号不发积分，国内取 lastCredit（已签也会回填 today_credit）。
+        // 本次获得仅用当日已确认的积分，两个区域都以接口实际返回值为准。
         // 必须锁在「今天确实签过」：否则跨天后 lastCredit 还是昨天的值，
         // 会把昨天的 +100 伪造成今天的增量。
         var cGain = !a.signedToday ? "—" : a.lastCredit == null ? "—" : "+" + fmt(a.lastCredit);
-        var c4 = intl
-          ? a.total == null
-            ? "—"
-            : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + "</div>" : "")
-          : fmt(a.total);
         var isBan = a.banState === "banned";
         var isRate = banRateActive(a);
         var bh = banHintWb(a);
@@ -8598,7 +8738,8 @@ function renderWb(d) {
           stampW +
           "</td>" +
           '<td class="st" data-label="状态">' +
-          tagWb(a) +
+          (reauth && !a.signedToday && !bh ? "" : tagWb(a)) +
+          loginAction +
           (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + "</div>" : "")) +
           "</td>" +
           '<td class="num" data-label="连签">' +
@@ -8608,7 +8749,7 @@ function renderWb(d) {
           cGain +
           "</td>" +
           '<td class="num" data-label="余额">' +
-          c4 +
+          accountBalanceCell("wb", a) +
           "</td>" +
           '<td class="time" data-label="上次运行">' +
           (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
@@ -8621,7 +8762,7 @@ function renderWb(d) {
       })
       .join("") +
     "</tbody></table>" +
-    '<div class="thint">点账号名或右边的铅笔，可以改备注；国际版每天签到 +25 积分，并发一句话保号</div>';
+    '<div class="thint">点击账号名可改备注。重新登录会核对官方身份并保留原账号记录。</div>';
   bindDel();
 }
 
@@ -8741,19 +8882,7 @@ function renderStat() {
     scheduleTrend();
     return;
   }
-  var all = [];
-  var bal = { trae: null, wb: null };
-  loaded.forEach(function (k) {
-    (state.data[k].accounts || []).forEach(function (a) {
-      all.push(a);
-      var v = null;
-      if (typeof a.credits === "number") v = a.credits;
-      else if (typeof a.total === "number") v = a.total;
-      else if (typeof a.totalCredit === "number" && a.totalCredit > 0) v = a.totalCredit;
-      if (v !== null) bal[k] = (bal[k] || 0) + v;
-    });
-  });
-  state.bal = bal;
+  const all = loaded.flatMap((key) => state.data[key].accounts || []);
   var signed = all.filter(function (a) {
     return a.signedToday === true || (state.today && a.lastOkDate === state.today);
   }).length;
@@ -8998,304 +9127,153 @@ var ACC_COLORS = [
 ];
 var trendTimer = null;
 
-function trendSparkBal(vals) {
-  // 点的横坐标按它在历史里的真实位置算，而不是“画的第几个点”。
-  // 否则新增账号（前几天没数据）曲线会从最左边画起，
-  // 和横轴日期对不上，几张卡也无法横向比较。
-  var pts = [],
-    carry = null,
-    n = vals.length;
-  for (var i = 0; i < n; i++) {
-    var v = vals[i];
-    v = v === null || v === undefined ? null : Number(v);
-    if (v !== null && isFinite(v)) {
-      carry = v;
-    } else if (carry !== null) {
-      v = carry;
-    } else {
-      continue;
-    } // 还没有任何数据：这个日期就留空，但不压缩前面的位置
-    pts.push({ i: i, v: v });
-  }
-  if (!pts.length) return "";
-  var W = 260,
-    H = 50,
-    PAD = 4;
-  // 横坐标铺满该账号自己的数据区间（pts[0] 到 pts[末] ），
-  // 而不是用全历史长度。否则新账号（11 天里只有 2 天数据）
-  // 会被压在最右边 10% 的宽度里，看起来就是一条细线，起不到任何作用。
-  // 横轴标签同步改成该账号自己的起止日期，不作假。
-  var i0 = pts[0].i,
-    i1 = pts[pts.length - 1].i,
-    span = i1 - i0;
-  function xAt(i) {
-    return span <= 0 ? W / 2 : ((i - i0) / span) * W;
-  }
-  // 图形用 preserveAspectRatio="none" 横向拉满，所以 <circle> 会被拉成椭圆。
-  // 改用零长度线段 + round 端帽，并加 vector-effect="non-scaling-stroke"，
-  // 径向尺寸按屏幕像素计算，因此始终是正圆。
-  function dot(cx, cy, r) {
-    return (
-      '<line x1="' +
-      cx +
-      '" y1="' +
-      cy +
-      '" x2="' +
-      (Number(cx) + 0.01).toFixed(2) +
-      '" y2="' +
-      cy +
-      '"' +
-      ' stroke="currentColor" stroke-width="' +
-      r * 2 +
-      '" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>'
-    );
-  }
-  // 单点：仅画一个起始点，提示从今天开始记录
-  if (pts.length === 1) {
-    var cx = xAt(pts[0].i).toFixed(1),
-      cy = (H / 2).toFixed(1);
-    return (
-      '<svg class="spark" viewBox="0 0 ' +
-      W +
-      " " +
-      H +
-      '" preserveAspectRatio="none" aria-hidden="true">' +
-      '<line x1="' +
-      PAD +
-      '" y1="' +
-      (H / 2).toFixed(1) +
-      '" x2="' +
-      (W - PAD) +
-      '" y2="' +
-      (H / 2).toFixed(1) +
-      '" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" stroke-dasharray="3 4"></line>' +
-      dot(cx, cy, 3.2) +
-      "</svg>"
-    );
-  }
-  var max = -Infinity,
-    min = Infinity;
-  pts.forEach(function (p) {
-    if (p.v > max) max = p.v;
-    if (p.v < min) min = p.v;
+function trendSparkBal(values, dates = []) {
+  // 空值和未采集的日期都要断开，不能把上一次余额向后填充。
+  const points = [];
+  values.forEach((value, index) => {
+    if (!Number.isFinite(value)) return;
+    const time = Date.parse(dates[index] + "T00:00:00Z");
+    points.push({ value, day: Number.isFinite(time) ? time / 864e5 : index });
   });
-  if (max === min) {
-    max += 1;
-    min = Math.max(0, min - 1);
-  }
-  var xy = pts.map(function (p) {
-    var x = xAt(p.i);
-    var ratio = (p.v - min) / (max - min);
-    var y = H - PAD - ratio * (H - PAD * 2);
-    return [x.toFixed(1), y.toFixed(1)];
+  if (!points.length) return "";
+  const width = 260,
+    height = 50,
+    pad = 4;
+  const min = Math.min(...points.map((p) => p.value));
+  const max = Math.max(...points.map((p) => p.value));
+  const start = points[0].day;
+  const span = points.at(-1).day - start;
+  const runs = [];
+  points.forEach(({ value, day }, i) => {
+    const x = span ? ((day - start) / span) * width : width / 2;
+    const ratio = max === min ? 0.5 : (value - min) / (max - min);
+    const y = height - pad - ratio * (height - pad * 2);
+    if (!i || day - points[i - 1].day > 1) runs.push([]);
+    runs.at(-1).push([x.toFixed(1), y.toFixed(1)]);
   });
-  var line = xy
-    .map(function (p) {
-      return p[0] + "," + p[1];
-    })
-    .join(" ");
-  var area =
-    "M" +
-    xy[0][0] +
-    "," +
-    (H - PAD) +
-    " L" +
-    line +
-    " L" +
-    xy[xy.length - 1][0] +
-    "," +
-    (H - PAD) +
-    " Z";
-  var last = xy[xy.length - 1];
+  const paths = runs.map((run) => {
+    const [x, y] = run.at(-1);
+    const dot =
+      '<line x1="' +
+      x +
+      '" y1="' +
+      y +
+      '" x2="' +
+      (+x + 0.01).toFixed(2) +
+      '" y2="' +
+      y +
+      '" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" ' +
+      'vector-effect="non-scaling-stroke"></line>';
+    if (run.length === 1) return dot;
+    const line = run.map((point) => point.join(",")).join(" ");
+    const area =
+      "M" + run[0][0] + "," + (height - pad) + " L" + line + " L" + x + "," + (height - pad) + " Z";
+    return (
+      '<path d="' +
+      area +
+      '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>' +
+      '<polyline points="' +
+      line +
+      '" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>' +
+      dot
+    );
+  });
   return (
-    '<svg class="spark" viewBox="0 0 ' +
-    W +
-    " " +
-    H +
-    '" preserveAspectRatio="none" aria-hidden="true">' +
-    '<path d="' +
-    area +
-    '" fill="currentColor" fill-opacity="0.10" stroke="none"></path>' +
-    '<polyline points="' +
-    line +
-    '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"' +
-    ' stroke-linecap="round" vector-effect="non-scaling-stroke"></polyline>' +
-    dot(last[0], last[1], 2.6) +
+    '<svg class="spark" viewBox="0 0 260 50" preserveAspectRatio="none" aria-hidden="true">' +
+    paths.join("") +
     "</svg>"
   );
 }
 
-function renderTrend(d) {
-  var grid = $("#trendGrid");
+function trendCard(platform, account, log, today, color) {
+  const id = String(account.id);
+  const live = state.balRows?.[platform]?.[id];
+  // 大数字只表示本次余额，旧签到记录和历史点都不能用来补空。
+  const current = !live?.err && !live?.needsLogin && Number.isFinite(live?.remain) ? live.remain : null;
+  const points = new Map();
+  for (const entry of log) {
+    if (!entry || !Array.isArray(entry.accs)) continue;
+    const row = entry.accs.find((item) => item && String(item.id) === id);
+    if (Number.isFinite(row?.bal)) points.set(entry.d, row.bal);
+  }
+  if (current !== null) points.set(today, current);
+  const dates = [...points.keys()].filter((day) => /^\\d{4}-\\d{2}-\\d{2}$/.test(day)).sort();
+  const values = dates.map((day) => points.get(day));
+  const first = dates[0]?.slice(5) || "";
+  const last = dates.at(-1)?.slice(5) || "";
+  const unit =
+    current !== null
+      ? "剩余积分"
+      : live?.needsLogin
+        ? "需重新登录"
+        : live?.err
+          ? "查询失败"
+          : "余额暂缺";
+  let detail = "暂无余额记录";
+  if (current === null && dates.length) {
+    detail = "历史记录至 " + last;
+  } else if (dates.length === 1) {
+    detail = "已记录 1 天";
+  } else if (dates.length > 1) {
+    const changed = values.some((value) => balNum(value) !== balNum(values[0]));
+    detail = dates.length + " 天记录 · " + (changed ? "余额变化" : "余额未变");
+  }
+  return (
+    '<div class="tcell acc" style="color:' +
+    color +
+    '">' +
+    '<div class="th"><span class="tpf">' +
+    TREND_LABEL[platform] +
+    '</span><span class="tname">' +
+    esc(account.label || id) +
+    "</span></div>" +
+    '<div class="tv">' +
+    (current === null ? "—" : esc(balNum(current))) +
+    '<span class="u">' +
+    unit +
+    "</span></div>" +
+    '<div class="tsub">' +
+    esc(detail) +
+    "</div>" +
+    trendSparkBal(values, dates) +
+    '<div class="taxis"><span>' +
+    first +
+    "</span><span>" +
+    last +
+    "</span></div></div>"
+  );
+}
+
+function renderTrend(data) {
+  const grid = $("#trendGrid");
   if (!grid) return;
-  // 记住最近一次趋势数据：余额每 60 秒刷新时要用它重画一次大数字，
-  // 否则「各账号剩余积分」已经变了，趋势卡还挂在旧值上。
-  state.trendLast = d || null;
-  var series = (d && d.series) || {};
-  var today = (d && d.today) || "";
-  // 每个账号一张卡：曲线画该账号自己的剩余积分。
-  // 账号列表以实时列表为准（刚添加的账号历史里还没有）；
-  // 历史 accs 从 2026-12-03 起才写入，所以老账号前几天还是空的。
-  // 这种情况不造假数据：有几个点画几个点，字幕如实说明。
-  var html = "";
-  var ci = 0;
-  var maxDays = 0;
-  var dataAcc = state.data || {};
-  ["trae", "wb"].forEach(function (k) {
-    var log = series[k] || [];
-    if (log.length > maxDays) maxDays = log.length;
-    var accs = (dataAcc[k] && dataAcc[k].accounts) || [];
-    // 只有"列表还没加载"才回退历史。列表已加载但为空 = 账号全删光了，
-    // 这时回退历史会把已删账号复活成趋势卡，必须什么都不画。
-    var loaded = !!(dataAcc[k] && Array.isArray(dataAcc[k].accounts));
-    if (!loaded) {
-      // 实时列表还没回来时，退回用历史里出现过的账号，免得卡片空一片
-      var seenIds = {};
-      for (var i2 = 0; i2 < log.length; i2++) {
-        var l2 = log[i2] && log[i2].accs && log[i2].accs.length ? log[i2].accs : [];
-        for (var j2 = 0; j2 < l2.length; j2++) {
-          var it2 = l2[j2];
-          if (!it2 || typeof it2 !== "object") continue;
-          var id2 = String(it2.id || "");
-          if (id2 && !seenIds[id2]) {
-            seenIds[id2] = 1;
-            accs = accs.concat([{ id: id2, label: it2.label || id2 }]);
-          }
-        }
-      }
+  state.trendLast = data || null;
+  const today = data?.today || bjToday();
+  const cards = [];
+  const days = new Set();
+  for (const platform of ["trae", "wb"]) {
+    const log = Array.isArray(data?.series?.[platform]) ? data.series[platform] : [];
+    const accounts = state.data?.[platform]?.accounts;
+    const known = new Map();
+    for (const entry of log) {
+      if (entry?.d) days.add(entry.d);
+      if (Array.isArray(accounts) || !Array.isArray(entry?.accs)) continue;
+      for (const row of entry.accs) if (row?.id != null) known.set(String(row.id), row);
     }
-    if (!accs.length) return;
-    accs.forEach(function (a) {
-      var id = String(a.id || "");
-      // 大数字必须和上面「各账号剩余积分」用同一个数据源（实时余额行 state.balRows）。
-      // 只读 state.data 里的 credits/total 会拿到旧快照：那张表是「上次签到/上次刷新」留下的，
-      // 余额区每 60 秒刷新，趋势卡却永远停在登录那一刻，于是同一屏出现两个不一样的数字。
-      var liveRow = state.balRows && state.balRows[k] ? state.balRows[k][id] : null;
-      var cur =
-        liveRow && typeof liveRow.remain === "number"
-          ? liveRow.remain
-          : k === "trae"
-            ? a.credits
-            : a.total;
-      if (cur === void 0) cur = null;
-      // 按账号 id 从每天的 accs 里取自己的余额
-      var own = [];
-      var hit = 0;
-      // 记下今天在 log 里的位置（不假设它在末尾，历史万一乱序也能对得上）
-      var todayIdx = -1;
-      for (var i = 0; i < log.length; i++) {
-        var e = log[i];
-        if (e && today && String(e.d || "") === String(today)) todayIdx = i;
-        var list = e && e.accs && e.accs.length ? e.accs : [];
-        var m = null;
-        for (var j = 0; j < list.length; j++) {
-          var it = list[j];
-          if (it && typeof it === "object" && String(it.id || "") === id) {
-            m = it;
-            break;
-          }
-        }
-        if (m && typeof m.bal === "number") {
-          own.push(m.bal);
-          hit++;
-        } else own.push(null);
-      }
-      // 今天的快照已经在里面了，就用实时余额替换那一点（更新），
-      // 不能再 push 一个 —— 否则同一天会出现两个点，画出来的“起伏”是假的。
-      if (cur !== null) {
-        if (todayIdx >= 0 && todayIdx < own.length) {
-          own[todayIdx] = cur;
-        } else {
-          own.push(cur);
-        }
-      }
-      // 按账号的历史从 2026-12-03 才开始记录，前几天只有 1 个点。
-      // 不拿平台合计凑数（那样每张卡都长一样，看着像重复的假图），
-      // 有几个点画几个点，字幕如实说明。
-      var vals = own;
-      var sub;
-      if (hit >= 2) {
-        // 字幕里的天数用该账号自己的真实点数，不能拿全历史长度（新账号只有 2 天却写“近 7 天”就是假的）
-        // 但也不能一律写“真实起伏”：余额没变化时曲线是平的，
-        // 说“起伏”就是把平线说成波动，看图的人会以为数据出了问题。
-        var changed = false;
-        for (var i4 = 1; i4 < own.length; i4++) {
-          var pv = own[i4],
-            qv = own[i4 - 1];
-          if (pv === null || pv === void 0 || qv === null || qv === void 0) continue;
-          if (Math.abs(Number(pv) - Number(qv)) >= 0.05) {
-            changed = true;
-            break;
-          }
-        }
-        sub = changed ? "近 " + hit + " 天余额变化" : "近 " + hit + " 天 · 余额未变";
-      } else if (hit === 1) {
-        sub = "从今天起记录 · 每日签到后自动累积";
-      } else {
-        sub = "数据累积中 · 每日签到后自动记录";
-      }
-      var lastBal = null;
-      for (var q = vals.length - 1; q >= 0; q--) {
-        if (vals[q] !== null && vals[q] !== void 0) {
-          lastBal = vals[q];
-          break;
-        }
-      }
-      // 大数字始终用账号自己的实时余额，不跟着曲线跑
-      var big = cur !== null ? cur : lastBal;
-      var color = ACC_COLORS[ci++ % ACC_COLORS.length];
-      // 横轴标签用该账号自己的起止日期（与曲线铺满的区间一致），
-      // 不能用 log[0].d：那是平台最早的一天，该账号先前根本没数据。
-      var firstD = "",
-        lastD = today ? today.slice(5) : "";
-      for (var i3 = 0; i3 < own.length; i3++) {
-        if (own[i3] !== null && own[i3] !== void 0) {
-          if (!firstD) firstD = log[i3] && log[i3].d ? String(log[i3].d).slice(5) : "";
-          lastD = log[i3] && log[i3].d ? String(log[i3].d).slice(5) : lastD;
-        }
-      }
-      html +=
-        '<div class="tcell acc" style="color:' +
-        color +
-        '">' +
-        '<div class="th"><span class="tpf">' +
-        (TREND_LABEL[k] || k) +
-        '</span><span class="tname">' +
-        esc(a.label || a.id || "") +
-        "</span></div>" +
-        '<div class="tv">' +
-        (big == null ? "—" : esc(balNum(big))) +
-        '<span class="u">剩余积分</span></div>' +
-        '<div class="tsub">' +
-        sub +
-        "</div>" +
-        trendSparkBal(vals) +
-        '<div class="taxis"><span>' +
-        firstD +
-        "</span><span>" +
-        lastD +
-        "</span></div>" +
-        "</div>";
-    });
-  });
-  if (!html) html = '<div class="tempty">暂无账号：先在两个平台添加账号</div>';
-  grid.innerHTML = html;
-  if ($("#trendMeta")) {
-    var n =
-      maxDays ||
-      Math.max.apply(
-        null,
-        ["trae", "wb"].map(function (k) {
-          return (series[k] || []).length;
-        })
-      );
-    var nt = (d && d.notify) || null;
-    var tail = "";
-    if (nt && nt.ts) {
-      var hh = new Date(nt.ts).toTimeString().slice(0, 5);
-      tail = " · 通知 " + hh + (nt.skipped ? " 跳过" : nt.ok ? " 已发" : " 失败");
+    // 已加载的空列表意味着账号已删，不从历史记录复活旧账号。
+    for (const account of Array.isArray(accounts) ? accounts : known.values()) {
+      const color = ACC_COLORS[cards.length % ACC_COLORS.length];
+      cards.push(trendCard(platform, account, log, today, color));
     }
-    $("#trendMeta").textContent = "近 " + n + " 天 · " + (today ? today.slice(5) : "") + tail;
+  }
+  grid.innerHTML = cards.join("") || '<div class="tempty">暂无账号，请先添加账号</div>';
+  const meta = $("#trendMeta");
+  if (meta) {
+    const notify = data?.notify;
+    const status = notify?.skipped ? " 跳过" : notify?.ok ? " 已发" : " 失败";
+    const tail = notify?.ts ? " · 通知 " + bjTime(notify.ts) + status : "";
+    meta.textContent = (days.size ? days.size + " 天记录" : "暂无历史") + " · " + today.slice(5) + tail;
   }
 }
 
@@ -9561,164 +9539,168 @@ function renderExpiry(snapshot) {
 }
 
 ;
-function aliveIds(k) {
-  var d = state.data && state.data[k];
-  if (!d || !Array.isArray(d.accounts)) return null;
-  var m = {};
-  d.accounts.forEach(function (a) {
-    if (a && a.id) m[String(a.id)] = 1;
+// 账号列表决定应有几户。余额快照可能还包含刚删除的账号，也可能缺少新账号。
+function currentBalanceRows(platform, data) {
+  const index = new Map();
+  for (const row of Array.isArray(data.rows) ? data.rows : []) {
+    if (row?.id != null) index.set(String(row.id), row);
+  }
+  const accounts = state.data?.[platform]?.accounts;
+  const current = Array.isArray(accounts) ? accounts : [...index.values()];
+  return current.map((account) => {
+    const id = String(account.id);
+    const raw = index.get(id);
+    const label = account.label || raw?.label || id;
+    const needsLogin = platform === "wb" && raw?.needsLogin === true;
+    const err = !!(data.error || raw?.err);
+    if (needsLogin || err || !Number.isFinite(raw?.remain)) {
+      return { id, label, remain: null, needsLogin, err };
+    }
+    return { ...raw, id, label };
   });
-  return m;
 }
 
 function balToggle(el) {
-  var det = el && el.nextElementSibling;
-  if (det && det.className === "bal-det") {
-    det.hidden = !det.hidden;
-    // 记下展开状态：定时重算剩余时间会重建 innerHTML，不能把用户展开的明细收起来
-    var k = (el && el.dataset && el.dataset.k) || "";
-    if (k) {
-      state.balOpen = state.balOpen || {};
-      if (det.hidden) delete state.balOpen[k];
-      else state.balOpen[k] = 1;
-    }
-  }
+  const det = el.nextElementSibling;
+  if (!det || det.className !== "bal-det") return;
+  det.hidden = !det.hidden;
+  state.balOpen ||= {};
+  if (det.hidden) delete state.balOpen[el.dataset.k];
+  else state.balOpen[el.dataset.k] = 1;
 }
 
-function renderBal(d) {
-  var top = $("#balTop"),
-    list = $("#balList");
-  if (!top || !list) return;
-  var pf = (d && d.platforms) || {};
-  // 记录实时余额供趋势卡使用（按 平台 + 账号 id 索引）
-  var balRows = { trae: {}, wb: {} };
-  ["trae", "wb"].forEach(function (k) {
-    ((pf[k] && pf[k].rows) || []).forEach(function (r) {
-      if (r && r.id) balRows[k][String(r.id)] = r;
-    });
-  });
-  state.balRows = balRows;
-  state.balTotal = {
-    trae: pf.trae && typeof pf.trae.total === "number" ? pf.trae.total : null,
-    wb: pf.wb && typeof pf.wb.total === "number" ? pf.wb.total : null,
-  };
-  var topHtml = "",
-    rows = [];
-  ["trae", "wb"].forEach(function (k) {
-    var p = pf[k] || {};
-    var tot = p.rows && p.rows.length && typeof p.total === "number" ? p.total : null;
-    var sub = p.error ? "接口报错" : "合计剩余";
-
-    var alive = aliveIds(k);
-    var kept = (p.rows || []).filter(function (r) {
-      return !(alive && r && r.id && !alive[String(r.id)]);
-    });
-    // 过滤掉已删账号后，合计要跟着重算，否则大数字会虚高
-    if (kept.length !== (p.rows || []).length) {
-      var sum = 0,
-        hasNum = false;
-      kept.forEach(function (r) {
-        if (r && typeof r.remain === "number") {
-          sum += r.remain;
-          hasNum = true;
-        }
-      });
-      tot = hasNum ? Math.round(sum * 100) / 100 : null;
-    }
-    topHtml +=
-      '<div class="bal-chip"><div class="bk">' +
-      BAL_NAME[k] +
-      "</div>" +
-      '<div class="bv">' +
-      (tot === null ? "—" : esc(balNum(tot))) +
-      "</div>" +
-      '<div class="bs">' +
-      sub +
-      "</div></div>";
-    kept.forEach(function (r) {
-      rows.push({ pf: k, r: r });
-    });
-  });
-  top.innerHTML = topHtml;
-  // 时间戳先写，不能跟着下面的提前 return 一起被跳过
-  if ($("#balMeta")) $("#balMeta").textContent = d && d.at ? "更新 " + bjTime(d.at) : "—";
-  if (!rows.length) {
-    list.innerHTML = '<div class="tempty">没有账号</div>';
-    return;
-  }
-  var html = "";
-  rows.forEach(function (x) {
-    var r = x.r || {};
-    const current = state.data[x.pf]?.accounts?.find(a => String(a.id) === String(r.id));
-    if (current?.label) r = { ...r, label: current.label };
-    var isRemain = typeof r.remain === "number" && r.remain !== null;
-    var val = isRemain ? r.remain : typeof r.total === "number" ? r.total : null;
-    var ex = balExpText(r);
-    // 行内就要能看出「有一部分是长期的」，否则剩 31 天一抹真的就像全部积分 31 天后作废。
-    if (r.err) ex = ["查询失败", " warn"];
-    else if (r.longTerm > 0) {
-      ex = [ex[0] + " · 长期 " + balNum(r.longTerm), ex[1]];
-    }
-    var expTip =
-      (r.note ? r.note + " · " : "") +
-      (balDate(r) ? "最早一批 " + balDate(r) + " 到期" : "无到期信息") +
-      (balLastDate(r) && balLastDate(r) !== balDate(r) ? "；一年内最晚 " + balLastDate(r) : "") +
-      (r.longTerm > 0 ? "；长期不到期 " + balNum(r.longTerm) : "");
-    // 展开区先给一行摘要：行内只显示天数，精确时间和日期放这里
-    var detSum = "";
-    if (balDate(r)) {
-      var sumTxt = "最早 " + balDate(r);
-      if (balLastDate(r) && balLastDate(r) !== balDate(r)) sumTxt += " · 最晚 " + balLastDate(r);
-      detSum = '<div class="bal-sum">' + esc(sumTxt) + "</div>";
-    }
-    var packHtml = "";
-    (r.packs || []).forEach(function (p) {
-      if (!p || typeof p !== "object") return;
-      var pd = leftOf(p.exp) || (typeof p.days === "number" && isFinite(p.days) ? fmtLeft(p.days) : "");
-      packHtml +=
+function balanceRowHtml(platform, row) {
+  const key = platform + "|" + row.id;
+  const known = row.remain !== null;
+  const amount = known ? esc(balNum(row.remain)) + "<small>剩余</small>" : "—";
+  let status = "";
+  let tone = "";
+  let tip = "";
+  let detail = "";
+  if (row.needsLogin) {
+    status =
+      '<button type="button" class="reauth-link" data-wb-reauth="' + esc(row.id) + '">重新登录</button>';
+    tip = "登录状态失效，重新登录后可刷新余额";
+  } else if (!known) {
+    status = row.err ? "查询失败" : "暂无数据";
+    tone = row.err ? " warn" : "";
+    tip = "暂未取得余额，可点击更新时间重试";
+  } else {
+    const [text, color] = balExpText(row);
+    tone = color;
+    const longTerm = row.longTerm > 0 ? "长期 " + balNum(row.longTerm) : "";
+    status = esc([text, longTerm].filter(Boolean).join(" · "));
+    const first = balDate(row);
+    const last = balLastDate(row);
+    const dates = [first && "最早 " + first, last && last !== first && "一年内最晚 " + last]
+      .filter(Boolean)
+      .join(" · ");
+    tip = [row.note, dates || "无到期信息", longTerm].filter(Boolean).join(" · ");
+    if (dates) detail = '<div class="bal-sum">' + esc(dates) + "</div>";
+    for (const pack of Array.isArray(row.packs) ? row.packs : []) {
+      if (!pack || typeof pack !== "object") continue;
+      const left = leftOf(pack.exp) || fmtLeft(pack.days);
+      detail +=
         '<div class="bal-pack"><span>' +
-        esc(p.name || "积分包") +
+        esc(pack.name || "积分包") +
         "</span><b>" +
-        esc(balNum(p.left)) +
+        esc(balNum(pack.left)) +
         "</b><span>" +
-        pd +
+        esc(left) +
         "</span></div>";
-    });
-    var openKey = x.pf + "|" + (r.id || r.label || "");
-    var isOpen = !!(state.balOpen && state.balOpen[openKey]);
-    var detBody = detSum + packHtml;
-    var det = detBody
-      ? '<div class="bal-det"' + (isOpen ? "" : " hidden") + ">" + detBody + "</div>"
-      : "";
-    html +=
-      '<div class="bal-item">' +
-      '<div class="bal-row" data-k="' +
-      esc(x.pf + "|" + (r.id || r.label || "")) +
-      '" onclick="balToggle(this)">' +
-      '<span class="bal-pf">' +
-      BAL_NAME[x.pf] +
-      "</span>" +
-      '<span class="bal-nm" title="' +
-      esc(r.label || "") +
-      '">' +
-      esc(r.label || "") +
-      "</span>" +
-      '<span class="bal-rt">' +
-      (val === null ? "—" : esc(balNum(val))) +
-      (val === null ? "" : "<small>剩余</small>") +
-      "</span>" +
-      '<span class="bal-ex' +
-      ex[1] +
-      '" title="' +
-      esc(expTip) +
-      '">' +
-      esc(ex[0]) +
-      "</span>" +
-      "</div>" +
-      det +
-      "</div>";
-  });
-  list.innerHTML = html;
+    }
+  }
+  // 失败行没有展开动作，重新登录按钮的点击事件交给 document 委托。
+  const toggle = detail ? ' onclick="balToggle(this)"' : "";
+  const details = detail
+    ? '<div class="bal-det"' + (state.balOpen?.[key] ? "" : " hidden") + ">" + detail + "</div>"
+    : "";
+  return (
+    '<div class="bal-item"><div class="bal-row" data-k="' +
+    esc(key) +
+    '"' +
+    toggle +
+    ">" +
+    '<span class="bal-pf">' +
+    esc(BAL_NAME[platform]) +
+    "</span>" +
+    '<span class="bal-nm" title="' +
+    esc(row.label) +
+    '">' +
+    esc(row.label) +
+    "</span>" +
+    '<span class="bal-rt">' +
+    amount +
+    "</span>" +
+    '<span class="bal-ex' +
+    tone +
+    '" title="' +
+    esc(tip) +
+    '">' +
+    status +
+    "</span>" +
+    "</div>" +
+    details +
+    "</div>"
+  );
+}
+
+function renderBal(snapshot) {
+  const top = $("#balTop");
+  const list = $("#balList");
+  if (!top || !list) return;
+  const chips = [];
+  const items = [];
+  state.balRows = {};
+  state.balTotal = {};
+  for (const platform of ["trae", "wb"]) {
+    const data = snapshot?.platforms?.[platform] || {};
+    const rows = currentBalanceRows(platform, data);
+    state.balRows[platform] = Object.fromEntries(rows.map((row) => [row.id, row]));
+    const known = rows.filter((row) => row.remain !== null);
+    const missing = rows.length - known.length;
+    const subtotal = known.length ? known.reduce((sum, row) => sum + row.remain, 0) : null;
+    // 只将覆盖全部账号的数值作为平台总额，部分数据在卡片上明确标注为小计。
+    state.balTotal[platform] = missing ? null : subtotal;
+    const coverage = missing
+      ? known.length + " 户小计 · 缺 " + missing + " 户"
+      : rows.length
+        ? rows.length + " 户合计"
+        : data.error
+          ? "查询失败"
+          : "暂无账号";
+    chips.push(
+      '<div class="bal-chip"><div class="bk">' +
+        esc(BAL_NAME[platform]) +
+        "</div>" +
+        '<div class="bv">' +
+        (subtotal === null ? "—" : esc(balNum(subtotal))) +
+        "</div>" +
+        '<div class="bs">' +
+        coverage +
+        "</div></div>"
+    );
+    for (const row of rows) items.push(balanceRowHtml(platform, row));
+  }
+  top.innerHTML = chips.join("");
+  const meta = $("#balMeta");
+  if (meta)
+    meta.textContent = snapshot?.failed
+      ? "刷新失败 · 重试"
+      : snapshot?.at
+        ? "更新 " + bjTime(snapshot.at)
+        : "—";
+  const markup = items.join("") || '<div class="tempty">没有账号</div>';
+  if (list._lastMarkup !== markup || !list.firstElementChild) {
+    const focused = list.contains(document.activeElement) && document.activeElement?.dataset?.wbReauth;
+    list.innerHTML = markup;
+    list._lastMarkup = markup;
+    if (focused) {
+      Array.from(list.querySelectorAll("[data-wb-reauth]"))
+        .find((button) => button.dataset.wbReauth === focused)
+        ?.focus({ preventScroll: true });
+    }
+  }
 }
 
 /* 剩余时间必须自己往下走：页面挂着不动时，「剩余 14 天 3 小时」不能停在打开那一刻。
@@ -9743,24 +9725,69 @@ document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "visible" && state.tok) loadBal();
 });
 
-function loadBal(force) {
-  if (!state.tok) return Promise.resolve();
-  const seq = state.balanceSeq = (state.balanceSeq || 0) + 1;
-  if (force) $("#balMeta").textContent = "更新中…";
-  return api("/api/balance" + (force ? "?force=1" : ""))
-    .then(function (d) {
-      if (seq !== state.balanceSeq) return;
-      state.balLast = d;
-      renderBal(d);
-      renderExpiry(d);
-      if (d.preferred && state.tools?.priority?.enabled)
-        applyTools(Object.assign({}, state.tools, { preferred: d.preferred }));
-      // 实时余额到手后用同一份趋势数据重画一次：曲线点不变，大数字跟上刚刷到的余额。
-      if (state.trendLast) renderTrend(state.trendLast);
-    })
-    .catch(function () {
-      if (state.tok && seq === state.balanceSeq) $("#balMeta").textContent = "刷新失败 · 重试";
+// 余额刷新可能在备注编辑中途返回，等输入框真正移除再更新表格。
+function refreshBalanceTable(platform) {
+  const table = $("#list-" + platform);
+  if (!table || !state.data?.[platform]) return;
+  if (table.querySelector(".lab-edit")) {
+    if (table._balanceObserver) return;
+    table._balanceObserver = new MutationObserver(() => {
+      if (table.querySelector(".lab-edit")) return;
+      table._balanceObserver.disconnect();
+      table._balanceObserver = null;
+      if (state.tok) refreshBalanceTable(platform);
     });
+    table._balanceObserver.observe(table, { childList: true, subtree: true });
+    return;
+  }
+  if (platform === "wb") renderWb(state.data.wb);
+  else renderTrae(state.data.trae);
+}
+
+function updateBalanceSnapshot(snapshot) {
+  const previous = state.balRows;
+  state.balLast = snapshot;
+  renderBal(snapshot);
+  renderExpiry(snapshot);
+  const prior = state.tools?.preferred || {};
+  const preferred = snapshot.preferred && state.tools?.priority?.enabled ? snapshot.preferred : prior;
+  if (preferred !== prior) state.tools = { ...state.tools, preferred };
+  for (const platform of ["trae", "wb"]) {
+    const before = previous?.[platform] || {};
+    const rows = state.balRows?.[platform] || {};
+    const changed =
+      Object.keys(rows).length !== Object.keys(before).length ||
+      Object.values(rows).some((row) => {
+        const old = before[row.id];
+        return (
+          !old ||
+          old.remain !== row.remain ||
+          !!old.err !== !!row.err ||
+          !!old.needsLogin !== !!row.needsLogin
+        );
+      });
+    if (changed || preferred[platform] !== prior[platform]) refreshBalanceTable(platform);
+  }
+  if (state.trendLast) renderTrend(state.trendLast);
+}
+
+async function loadBal(force) {
+  if (!state.tok) return;
+  const seq = (state.balanceSeq = (state.balanceSeq || 0) + 1);
+  if (force) $("#balMeta").textContent = "更新中…";
+  let snapshot;
+  try {
+    snapshot = await api("/api/balance" + (force ? "?force=1" : ""));
+  } catch {}
+  if (!state.tok || seq !== state.balanceSeq) return;
+  updateBalanceSnapshot(
+    snapshot?.platforms
+      ? snapshot
+      : {
+          failed: true,
+          platforms: { trae: { error: true }, wb: { error: true } },
+        }
+  );
 }
 
 function loadTrend() {
@@ -9932,97 +9959,159 @@ window.addEventListener("message", function (e) {
 
 /* ---------------- WorkBuddy 扫码登录（国内版 / 国际版） ---------------- */
 
-var wbState = "",
-  wbTimer = null;
+const wbQrHint = $("#wbQrStatus").textContent;
+let wbQrSession = null;
+
 function stopWbQr() {
-  if (wbTimer) {
-    clearInterval(wbTimer);
-    wbTimer = null;
+  const session = wbQrSession;
+  if (!session) return;
+  wbQrSession = null;
+  clearInterval(session.timer);
+  clearTimeout(session.timeout);
+  session.controller.abort();
+  session.button.disabled = false;
+  $("#wbQrStatus").textContent = wbQrHint;
+  if (session.accountId) checkinFeedback("");
+  try {
+    if (session.popup && !session.popup.closed) session.popup.close();
+  } catch {}
+}
+
+function wbQrNotice(session, message, warning = false, authUrl = "") {
+  const status = $("#wbQrStatus");
+  status.textContent = message;
+  const targets = [status];
+  // 余额卡上的重新登录入口也可能在 Trae 标签页中，状态同步到概览。
+  if (session.accountId) {
+    checkinFeedback(message, warning);
+    targets.push($("#checkinFeedback"));
+  }
+  if (authUrl) {
+    for (const target of targets) {
+      const link = document.createElement("a");
+      link.href = authUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "打开官方登录页";
+      target.append(" ", link);
+    }
+  }
+  if (session.accountId && (warning || authUrl)) {
+    const visible = targets.some((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+    });
+    if (!visible) $("#checkinFeedback").scrollIntoView({ block: "nearest" });
   }
 }
 
-function bindWbAdd(sel, region, regionName, winName) {
-  var btn = $(sel);
-  if (!btn) return;
-  btn.onclick = function () {
-    stopWbQr();
-    btn.disabled = true;
-    var old = btn.textContent;
-    btn.textContent = "获取中…";
-    showErr("wb", "");
-
-    /* 先同步开一个空窗口：官方登录页禁止被内嵌，只能整页打开；
-       又因为后面要等接口返回，异步里再开窗会被弹窗拦截 */
-    var win = window.open("about:blank", winName, "width=640,height=880");
-
-    api("/wb/api/login/start", { method: "POST", body: JSON.stringify({ region: region }) })
-      .then(function (d) {
-        wbState = d.state;
-        var opened = false;
-        if (win && !win.closed) {
-          try {
-            win.location.href = d.authUrl;
-            opened = true;
-          } catch (e) {
-            opened = false;
-          }
-        }
-        if (opened) {
-          $("#wbQrStatus").textContent =
-            "已在新窗口打开" + regionName + "登录页，完成登录后本页会自动保存账号。";
-        } else {
-          $("#wbQrStatus").innerHTML =
-            "新窗口被拦截了：" +
-            '<a href="' +
-            esc(d.authUrl) +
-            '" target="_blank" rel="noopener">点这里打开' +
-            regionName +
-            "登录页</a>";
-        }
-        btn.textContent = old;
-        btn.disabled = false;
-
-        var n = 0;
-        wbTimer = setInterval(function () {
-          if (n++ > 150) {
-            stopWbQr();
-            $("#wbQrStatus").textContent = "登录会话已过期，请重新点「" + old + "」";
-            return;
-          }
-          api("/wb/api/login/poll?state=" + encodeURIComponent(wbState))
-            .then(function (r) {
-              if (r.status === "ok") {
-                stopWbQr();
-                if (win && !win.closed) {
-                  try {
-                    win.close();
-                  } catch (e) {}
-                }
-                $("#wbQrStatus").textContent = regionName + "登录成功，已保存为「" + r.label + "」";
-                load("wb");
-              }
-            })
-            .catch(function (e) {
-              stopWbQr();
-              $("#wbQrStatus").textContent = String(e.message || e);
-            });
-        }, 2500);
-      })
-      .catch(function (e) {
-        if (win && !win.closed) {
-          try {
-            win.close();
-          } catch (err) {}
-        }
-        showErr("wb", e);
-        btn.textContent = old;
-        btn.disabled = false;
-      });
-  };
+function finishWbQr(session, message, warning = false) {
+  if (session !== wbQrSession) return;
+  stopWbQr();
+  wbQrNotice(session, message, warning);
 }
 
-bindWbAdd("#wbQr", "cn", "国内版", "wb-login-cn");
-bindWbAdd("#wbQrIntl", "intl", "国际版", "wb-login-intl");
+async function pollWbQr(session) {
+  if (session !== wbQrSession) return;
+  if (session.popup?.closed) {
+    finishWbQr(session, "登录窗口已关闭，可重新发起扫码。", true);
+    return;
+  }
+  if (!session.state || session.polling) return;
+  session.polling = true;
+  try {
+    const result = await api("/wb/api/login/poll?state=" + encodeURIComponent(session.state), {
+      signal: session.controller.signal,
+    });
+    if (session !== wbQrSession || result.status === "pending") return;
+    if (result.status !== "ok") throw Error(result.error || "登录未完成，请重新扫码");
+    if (session.accountId && (!result.reconnected || result.id !== session.accountId)) {
+      throw Error("未确认原账号重新登录成功，请刷新账号列表");
+    }
+    const label = session.label || result.label;
+    const message = session.accountId
+      ? "「" + label + "」已重新登录"
+      : session.regionName + "登录成功，已保存为「" + label + "」";
+    finishWbQr(session, message);
+    await Promise.all([load("wb"), loadBal(true), loadTrend()]);
+  } catch (e) {
+    finishWbQr(session, String(e.message || e), true);
+  } finally {
+    session.polling = false;
+  }
+}
+
+async function startWbQr(button, region, account) {
+  if (!state.tok || button.disabled) return;
+  const accountId = account?.id;
+  const current = wbQrSession;
+  if (
+    current?.popup &&
+    !current.popup.closed &&
+    current.accountId === accountId &&
+    current.region === region
+  ) {
+    current.popup.focus?.();
+    return;
+  }
+  stopWbQr();
+  const session = {
+    button,
+    region,
+    accountId,
+    label: account?.label || accountId,
+    regionName: region === "intl" ? "国际版" : "国内版",
+    controller: new AbortController(),
+  };
+  wbQrSession = session;
+  button.disabled = true;
+  showErr("wb", "");
+  const target = session.regionName + (accountId ? "「" + session.label + "」" : "");
+  wbQrNotice(session, "正在获取" + target + "登录页…");
+
+  // 在点击事件内同步打开窗口，登录页地址稍后从接口取得。
+  try {
+    session.popup = window.open("about:blank", "_blank", "width=640,height=880");
+    if (session.popup) session.popup.opener = null;
+  } catch {}
+  session.timer = setInterval(() => pollWbQr(session), 2500);
+  session.timeout = setTimeout(() => finishWbQr(session, "登录超时，请重新扫码。", true), 375_000);
+  try {
+    const data = await api("/wb/api/login/start", {
+      method: "POST",
+      body: JSON.stringify(accountId ? { region, accountId } : { region }),
+      signal: session.controller.signal,
+    });
+    if (session !== wbQrSession) return;
+    if (!data.state || !/^https:\\/\\//i.test(data.authUrl)) throw Error("未取得官方登录页，请重试");
+    session.state = data.state;
+    button.disabled = false;
+    if (session.popup?.closed) return finishWbQr(session, "登录窗口已关闭，可重新发起扫码。", true);
+    if (session.popup) {
+      session.popup.location.href = data.authUrl;
+      wbQrNotice(session, "请在新窗口完成" + target + "登录。");
+    } else {
+      wbQrNotice(session, "弹窗被拦截，请登录" + target + "。", true, data.authUrl);
+    }
+  } catch (e) {
+    finishWbQr(session, String(e.message || e), true);
+  }
+}
+
+$("#wbQr").onclick = (event) => startWbQr(event.currentTarget, "cn");
+$("#wbQrIntl").onclick = (event) => startWbQr(event.currentTarget, "intl");
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-wb-reauth]");
+  if (!button || !state.tok) return;
+  event.preventDefault();
+  const account = state.data.wb?.accounts?.find((item) => item.id === button.dataset.wbReauth);
+  if (!account?.id) {
+    checkinFeedback("未找到原账号，请刷新 WorkBuddy 列表后重试。", true);
+    return;
+  }
+  startWbQr(button, account.region === "intl" ? "intl" : "cn", account);
+});
+window.addEventListener("pagehide", stopWbQr);
 
 /* ---------------- WorkBuddy 令牌登录（粘贴 token） ---------------- */
 function wbTokStatus(msg, isErr) {
@@ -10046,7 +10135,8 @@ $("#wbTokSave").onclick = function () {
       var lines = [];
       (d.results || []).forEach(function (r) {
         var nm = r.label || r.nickname || (r.uid ? r.uid.slice(0, 8) : "未命名");
-        if (r.ok) lines.push("✅ " + nm + (r.dup ? "（已更新）" : "（新增）"));
+        if (r.ok)
+          lines.push("✅ " + nm + (r.dup ? "（已更新）" : "（新增）") + (r.msg ? " · " + r.msg : ""));
         else lines.push("❌ " + nm + "：" + (r.msg || "不可用"));
       });
       var head =

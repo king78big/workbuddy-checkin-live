@@ -89,25 +89,22 @@ function jwtExpSec(token) {
     if (p.length !== 3) return 0;
     const b = p[1].replace(/-/g, "+").replace(/_/g, "/");
     const json3 = JSON.parse(atob(b + "=".repeat((4 - (b.length % 4)) % 4)));
-    return Number(json3 && json3.exp) || 0;
+    const exp = Number(json3?.exp);
+    if (!Number.isFinite(exp) || exp <= 0) return 0;
+    return exp >= 1e12 ? Math.floor(exp / 1000) : exp;
   } catch {
     return 0;
   }
 }
 
-/**
- * 取一个可用的 access token。
- * - 默认（authMode=refresh）：拿 refreshToken 去换新的，行为与以前一致。
- * - token 模式（直接粘贴 access_token 录入）：先用未过期的缓存 token，
- *   过期了再用 refresh 换；两条都不行才抛 fatal。
- */
-async function ensureAccessToken(env, acct, region, preferCache = false) {
+// 余额和签到都优先使用有效登录态。仅在接近过期或业务接口拒绝缓存时续期一次。
+async function ensureAccessToken(env, acct, region) {
   const now = Math.floor(Date.now() / 1e3);
   const cached = String(acct.accessToken || "");
   // 以 JWT 里的 exp 为准。服务端 expiresIn 是 exp-iat（iat 比 now 早 8 小时），
   // 用 now+expiresIn 会比真实过期时间晚 8 小时，拿它判断会放过已死的 token。
   const exp = jwtExpSec(cached) || Number(acct.accessExp) || 0;
-  if ((preferCache || acct.authMode === "token") && cached && exp && exp - 120 > now) {
+  if (cached && exp && exp - 120 > now) {
     return {
       accessToken: cached,
       refreshToken: acct.refreshToken || "",
@@ -147,7 +144,10 @@ function wbRenewalError(e) {
     .filter(Boolean)
     .join(", ");
   const msg = e.fatal ? "续期不可用，请重新登录" : "续期失败，请稍后重试";
-  return Object.assign(new Error(msg + (detail ? " (" + detail + ")" : "")), { fatal: !!e.fatal });
+  return Object.assign(new Error(msg + (detail ? " (" + detail + ")" : "")), {
+    fatal: !!e.fatal,
+    code: Number(e.code) || null,
+  });
 }
 async function applyWbSession(env, acct, t, persist) {
   if (t.fromCache) return;
@@ -163,7 +163,7 @@ async function applyWbSession(env, acct, t, persist) {
 async function wbAuthorized(env, acct, region, readOnly, call) {
   let t;
   try {
-    t = await ensureAccessToken(env, acct, region, readOnly);
+    t = await ensureAccessToken(env, acct, region);
     await applyWbSession(env, acct, t, readOnly);
   } catch (e) {
     throw wbRenewalError(e);
@@ -173,7 +173,7 @@ async function wbAuthorized(env, acct, region, readOnly, call) {
   } catch (e) {
     if (e.status !== 401 || !t.fromCache) throw e;
     if (t.refreshIssue) throw wbRenewalError(t.refreshIssue);
-    if (!acct.refreshToken) throw wbRenewalError({ fatal: true, status: 401 });
+    if (!acct.refreshToken) throw e;
     try {
       t = { ...(await refreshTokens(acct.refreshToken, region)), fromCache: false };
       await applyWbSession(env, acct, t, true);

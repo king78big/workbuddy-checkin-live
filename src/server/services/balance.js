@@ -148,6 +148,7 @@ function balanceRow(account, platform, now) {
     note: empty ? "无可用积分" : first?.name || "",
     packs,
     err: account.error || null,
+    ...(account.needsLogin === true ? { needsLogin: true } : {}),
   };
 }
 

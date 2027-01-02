@@ -84,6 +84,14 @@ function banRateActive(a) {
   return t > Date.now();
 }
 
+function needsWbLogin(a) {
+  if (!a || a.banState === "banned") return false;
+  const live = state.balRows?.wb?.[a.id];
+  if (live?.needsLogin) return true;
+  if (live && !live.err && typeof live.remain === "number") return false;
+  return a.banState === "token_dead" || (!a.signedToday && a.lastState === "token_dead");
+}
+
 function tagWb(a) {
   var ok = "已签";
   var idle = "今日未签";
@@ -94,9 +102,8 @@ function tagWb(a) {
   if (banRateActive(a)) return '<span class="tag t-warn">限流</span>';
   if (a.banState === "exhausted") return '<span class="tag t-bad">额度耗尽</span>';
   if (a.banState === "restricted") return '<span class="tag t-bad">受限</span>';
-  if (a.banState === "token_dead") return '<span class="tag t-bad">令牌失效</span>';
   if (a.signedToday) return '<span class="tag t-ok">' + ok + "</span>";
-  if (a.lastState === "token_dead") return '<span class="tag t-bad">令牌失效</span>';
+  if (needsWbLogin(a)) return '<span class="tag t-warn">待登录</span>';
   if (a.lastState === "error" && a.ranToday && /401/.test(a.lastMsg || ""))
     return '<span class="tag t-warn">验证失败</span>';
   if (a.lastState === "error" && a.ranToday) return '<span class="tag t-bad">' + bad + "</span>";
@@ -150,7 +157,7 @@ function banHintWb(a) {
 function msgWb(a) {
   if (a.banState === "banned") return "账号存在异常行为，已被限制使用（上游风控）";
   if (a.signedToday) return "";
-  if (a.lastState === "token_dead") return a.lastMsg || "";
+  if (a.lastState === "token_dead") return "";
   if (a.lastState === "error" && a.ranToday) return a.lastMsg || "";
   return "";
 }

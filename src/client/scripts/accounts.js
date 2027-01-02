@@ -14,6 +14,15 @@ function lastRunOf(list) {
       : "暂无账号";
 }
 
+function accountBalanceCell(platform, account) {
+  const row = state.balRows?.[platform]?.[account.id];
+  const current = !row?.err && !row?.needsLogin && Number.isFinite(row?.remain);
+  const value = current ? row.remain : platform === "trae" ? account.credits : account.total;
+  if (!Number.isFinite(value)) return "—";
+  const note = !current ? "上次记录" : account.region === "intl" ? account.plan : "";
+  return esc(balNum(value)) + (note ? '<div class="hint">' + esc(note) + "</div>" : "");
+}
+
 function renderTrae(d) {
   var box = $("#list-trae"),
     now = Date.now();
@@ -59,7 +68,7 @@ function renderTrae(d) {
           gain +
           "</td>" +
           '<td class="num" data-label="余额">' +
-          fmt(a.credits) +
+          accountBalanceCell("trae", a) +
           "</td>" +
           '<td class="time" data-label="上次运行">' +
           (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
@@ -102,22 +111,25 @@ function renderWb(d) {
     "<table><thead><tr><th>账号</th><th>状态</th><th>连签</th><th>本次</th><th>余额</th><th>上次运行</th><th></th></tr></thead><tbody>" +
     orderedAccounts("wb", d)
       .map(function (a) {
-        var m = msgWb(a);
+        const reauth = needsWbLogin(a);
+        const m = reauth ? "" : msgWb(a);
+        const loginAction = reauth
+          ? '<button type="button" class="reauth-link" data-wb-reauth="' +
+            esc(a.id) +
+            '" aria-label="重新登录 ' +
+            esc(a.label) +
+            '" title="通过官方登录页更新原账号，保留记录">重新登录</button>'
+          : "";
         var intl = a.region === "intl";
         var rgn = intl
           ? '<span class="rgn" title="国际版 www.workbuddy.ai">国际版</span>'
           : '<span class="rgn" title="国内版 copilot.tencent.com">国内版</span>';
         // 国际版没有连签活动，列意义改为「已保号天数 / 余额」；连签天数取 growth streak days，国内取签到 streak_days
         var c3 = a.streak == null ? "—" : a.streak + " 天";
-        // 本次获得：intl 只保号不发积分，国内取 lastCredit（已签也会回填 today_credit）。
+        // 本次获得仅用当日已确认的积分，两个区域都以接口实际返回值为准。
         // 必须锁在「今天确实签过」：否则跨天后 lastCredit 还是昨天的值，
         // 会把昨天的 +100 伪造成今天的增量。
         var cGain = !a.signedToday ? "—" : a.lastCredit == null ? "—" : "+" + fmt(a.lastCredit);
-        var c4 = intl
-          ? a.total == null
-            ? "—"
-            : fmt(a.total) + (a.plan ? '<div class="hint">' + esc(a.plan) + "</div>" : "")
-          : fmt(a.total);
         var isBan = a.banState === "banned";
         var isRate = banRateActive(a);
         var bh = banHintWb(a);
@@ -135,7 +147,8 @@ function renderWb(d) {
           stampW +
           "</td>" +
           '<td class="st" data-label="状态">' +
-          tagWb(a) +
+          (reauth && !a.signedToday && !bh ? "" : tagWb(a)) +
+          loginAction +
           (bh || (m ? '<div class="hint" style="margin:2px 0 0">' + esc(m) + "</div>" : "")) +
           "</td>" +
           '<td class="num" data-label="连签">' +
@@ -145,7 +158,7 @@ function renderWb(d) {
           cGain +
           "</td>" +
           '<td class="num" data-label="余额">' +
-          c4 +
+          accountBalanceCell("wb", a) +
           "</td>" +
           '<td class="time" data-label="上次运行">' +
           (a.lastRun ? esc(a.lastRun.replace("T", " ").slice(5, 16)) : "—") +
@@ -158,7 +171,7 @@ function renderWb(d) {
       })
       .join("") +
     "</tbody></table>" +
-    '<div class="thint">点账号名或右边的铅笔，可以改备注；国际版每天签到 +25 积分，并发一句话保号</div>';
+    '<div class="thint">点击账号名可改备注。重新登录会核对官方身份并保留原账号记录。</div>';
   bindDel();
 }
 
@@ -278,19 +291,7 @@ function renderStat() {
     scheduleTrend();
     return;
   }
-  var all = [];
-  var bal = { trae: null, wb: null };
-  loaded.forEach(function (k) {
-    (state.data[k].accounts || []).forEach(function (a) {
-      all.push(a);
-      var v = null;
-      if (typeof a.credits === "number") v = a.credits;
-      else if (typeof a.total === "number") v = a.total;
-      else if (typeof a.totalCredit === "number" && a.totalCredit > 0) v = a.totalCredit;
-      if (v !== null) bal[k] = (bal[k] || 0) + v;
-    });
-  });
-  state.bal = bal;
+  const all = loaded.flatMap((key) => state.data[key].accounts || []);
   var signed = all.filter(function (a) {
     return a.signedToday === true || (state.today && a.lastOkDate === state.today);
   }).length;

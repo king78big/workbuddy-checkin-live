@@ -73,6 +73,7 @@ async function handleRemove(request, env) {
   const id = String(body.id ?? "").trim();
   if (!id) return json({ error: "缺少 id" }, 400);
   await env.WB_KV.delete(acctKey(id));
+  await env.WB_KV.delete("login-needed:" + id).catch(() => null);
   const list = (await listAccounts(env)).filter((x) => x.id !== id);
   await saveIndex(env, list);
   // 删账号后必须清掉余额缓存，否则「即将过期」会继续显示已删账号

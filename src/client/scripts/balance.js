@@ -1,161 +1,165 @@
-function aliveIds(k) {
-  var d = state.data && state.data[k];
-  if (!d || !Array.isArray(d.accounts)) return null;
-  var m = {};
-  d.accounts.forEach(function (a) {
-    if (a && a.id) m[String(a.id)] = 1;
+// 账号列表决定应有几户。余额快照可能还包含刚删除的账号，也可能缺少新账号。
+function currentBalanceRows(platform, data) {
+  const index = new Map();
+  for (const row of Array.isArray(data.rows) ? data.rows : []) {
+    if (row?.id != null) index.set(String(row.id), row);
+  }
+  const accounts = state.data?.[platform]?.accounts;
+  const current = Array.isArray(accounts) ? accounts : [...index.values()];
+  return current.map((account) => {
+    const id = String(account.id);
+    const raw = index.get(id);
+    const label = account.label || raw?.label || id;
+    const needsLogin = platform === "wb" && raw?.needsLogin === true;
+    const err = !!(data.error || raw?.err);
+    if (needsLogin || err || !Number.isFinite(raw?.remain)) {
+      return { id, label, remain: null, needsLogin, err };
+    }
+    return { ...raw, id, label };
   });
-  return m;
 }
 
 function balToggle(el) {
-  var det = el && el.nextElementSibling;
-  if (det && det.className === "bal-det") {
-    det.hidden = !det.hidden;
-    // 记下展开状态：定时重算剩余时间会重建 innerHTML，不能把用户展开的明细收起来
-    var k = (el && el.dataset && el.dataset.k) || "";
-    if (k) {
-      state.balOpen = state.balOpen || {};
-      if (det.hidden) delete state.balOpen[k];
-      else state.balOpen[k] = 1;
-    }
-  }
+  const det = el.nextElementSibling;
+  if (!det || det.className !== "bal-det") return;
+  det.hidden = !det.hidden;
+  state.balOpen ||= {};
+  if (det.hidden) delete state.balOpen[el.dataset.k];
+  else state.balOpen[el.dataset.k] = 1;
 }
 
-function renderBal(d) {
-  var top = $("#balTop"),
-    list = $("#balList");
-  if (!top || !list) return;
-  var pf = (d && d.platforms) || {};
-  // 记录实时余额供趋势卡使用（按 平台 + 账号 id 索引）
-  var balRows = { trae: {}, wb: {} };
-  ["trae", "wb"].forEach(function (k) {
-    ((pf[k] && pf[k].rows) || []).forEach(function (r) {
-      if (r && r.id) balRows[k][String(r.id)] = r;
-    });
-  });
-  state.balRows = balRows;
-  state.balTotal = {
-    trae: pf.trae && typeof pf.trae.total === "number" ? pf.trae.total : null,
-    wb: pf.wb && typeof pf.wb.total === "number" ? pf.wb.total : null,
-  };
-  var topHtml = "",
-    rows = [];
-  ["trae", "wb"].forEach(function (k) {
-    var p = pf[k] || {};
-    var tot = p.rows && p.rows.length && typeof p.total === "number" ? p.total : null;
-    var sub = p.error ? "接口报错" : "合计剩余";
-
-    var alive = aliveIds(k);
-    var kept = (p.rows || []).filter(function (r) {
-      return !(alive && r && r.id && !alive[String(r.id)]);
-    });
-    // 过滤掉已删账号后，合计要跟着重算，否则大数字会虚高
-    if (kept.length !== (p.rows || []).length) {
-      var sum = 0,
-        hasNum = false;
-      kept.forEach(function (r) {
-        if (r && typeof r.remain === "number") {
-          sum += r.remain;
-          hasNum = true;
-        }
-      });
-      tot = hasNum ? Math.round(sum * 100) / 100 : null;
-    }
-    topHtml +=
-      '<div class="bal-chip"><div class="bk">' +
-      BAL_NAME[k] +
-      "</div>" +
-      '<div class="bv">' +
-      (tot === null ? "—" : esc(balNum(tot))) +
-      "</div>" +
-      '<div class="bs">' +
-      sub +
-      "</div></div>";
-    kept.forEach(function (r) {
-      rows.push({ pf: k, r: r });
-    });
-  });
-  top.innerHTML = topHtml;
-  // 时间戳先写，不能跟着下面的提前 return 一起被跳过
-  if ($("#balMeta")) $("#balMeta").textContent = d && d.at ? "更新 " + bjTime(d.at) : "—";
-  if (!rows.length) {
-    list.innerHTML = '<div class="tempty">没有账号</div>';
-    return;
-  }
-  var html = "";
-  rows.forEach(function (x) {
-    var r = x.r || {};
-    const current = state.data[x.pf]?.accounts?.find(a => String(a.id) === String(r.id));
-    if (current?.label) r = { ...r, label: current.label };
-    var isRemain = typeof r.remain === "number" && r.remain !== null;
-    var val = isRemain ? r.remain : typeof r.total === "number" ? r.total : null;
-    var ex = balExpText(r);
-    // 行内就要能看出「有一部分是长期的」，否则剩 31 天一抹真的就像全部积分 31 天后作废。
-    if (r.err) ex = ["查询失败", " warn"];
-    else if (r.longTerm > 0) {
-      ex = [ex[0] + " · 长期 " + balNum(r.longTerm), ex[1]];
-    }
-    var expTip =
-      (r.note ? r.note + " · " : "") +
-      (balDate(r) ? "最早一批 " + balDate(r) + " 到期" : "无到期信息") +
-      (balLastDate(r) && balLastDate(r) !== balDate(r) ? "；一年内最晚 " + balLastDate(r) : "") +
-      (r.longTerm > 0 ? "；长期不到期 " + balNum(r.longTerm) : "");
-    // 展开区先给一行摘要：行内只显示天数，精确时间和日期放这里
-    var detSum = "";
-    if (balDate(r)) {
-      var sumTxt = "最早 " + balDate(r);
-      if (balLastDate(r) && balLastDate(r) !== balDate(r)) sumTxt += " · 最晚 " + balLastDate(r);
-      detSum = '<div class="bal-sum">' + esc(sumTxt) + "</div>";
-    }
-    var packHtml = "";
-    (r.packs || []).forEach(function (p) {
-      if (!p || typeof p !== "object") return;
-      var pd = leftOf(p.exp) || (typeof p.days === "number" && isFinite(p.days) ? fmtLeft(p.days) : "");
-      packHtml +=
+function balanceRowHtml(platform, row) {
+  const key = platform + "|" + row.id;
+  const known = row.remain !== null;
+  const amount = known ? esc(balNum(row.remain)) + "<small>剩余</small>" : "—";
+  let status = "";
+  let tone = "";
+  let tip = "";
+  let detail = "";
+  if (row.needsLogin) {
+    status =
+      '<button type="button" class="reauth-link" data-wb-reauth="' + esc(row.id) + '">重新登录</button>';
+    tip = "登录状态失效，重新登录后可刷新余额";
+  } else if (!known) {
+    status = row.err ? "查询失败" : "暂无数据";
+    tone = row.err ? " warn" : "";
+    tip = "暂未取得余额，可点击更新时间重试";
+  } else {
+    const [text, color] = balExpText(row);
+    tone = color;
+    const longTerm = row.longTerm > 0 ? "长期 " + balNum(row.longTerm) : "";
+    status = esc([text, longTerm].filter(Boolean).join(" · "));
+    const first = balDate(row);
+    const last = balLastDate(row);
+    const dates = [first && "最早 " + first, last && last !== first && "一年内最晚 " + last]
+      .filter(Boolean)
+      .join(" · ");
+    tip = [row.note, dates || "无到期信息", longTerm].filter(Boolean).join(" · ");
+    if (dates) detail = '<div class="bal-sum">' + esc(dates) + "</div>";
+    for (const pack of Array.isArray(row.packs) ? row.packs : []) {
+      if (!pack || typeof pack !== "object") continue;
+      const left = leftOf(pack.exp) || fmtLeft(pack.days);
+      detail +=
         '<div class="bal-pack"><span>' +
-        esc(p.name || "积分包") +
+        esc(pack.name || "积分包") +
         "</span><b>" +
-        esc(balNum(p.left)) +
+        esc(balNum(pack.left)) +
         "</b><span>" +
-        pd +
+        esc(left) +
         "</span></div>";
-    });
-    var openKey = x.pf + "|" + (r.id || r.label || "");
-    var isOpen = !!(state.balOpen && state.balOpen[openKey]);
-    var detBody = detSum + packHtml;
-    var det = detBody
-      ? '<div class="bal-det"' + (isOpen ? "" : " hidden") + ">" + detBody + "</div>"
-      : "";
-    html +=
-      '<div class="bal-item">' +
-      '<div class="bal-row" data-k="' +
-      esc(x.pf + "|" + (r.id || r.label || "")) +
-      '" onclick="balToggle(this)">' +
-      '<span class="bal-pf">' +
-      BAL_NAME[x.pf] +
-      "</span>" +
-      '<span class="bal-nm" title="' +
-      esc(r.label || "") +
-      '">' +
-      esc(r.label || "") +
-      "</span>" +
-      '<span class="bal-rt">' +
-      (val === null ? "—" : esc(balNum(val))) +
-      (val === null ? "" : "<small>剩余</small>") +
-      "</span>" +
-      '<span class="bal-ex' +
-      ex[1] +
-      '" title="' +
-      esc(expTip) +
-      '">' +
-      esc(ex[0]) +
-      "</span>" +
-      "</div>" +
-      det +
-      "</div>";
-  });
-  list.innerHTML = html;
+    }
+  }
+  // 失败行没有展开动作，重新登录按钮的点击事件交给 document 委托。
+  const toggle = detail ? ' onclick="balToggle(this)"' : "";
+  const details = detail
+    ? '<div class="bal-det"' + (state.balOpen?.[key] ? "" : " hidden") + ">" + detail + "</div>"
+    : "";
+  return (
+    '<div class="bal-item"><div class="bal-row" data-k="' +
+    esc(key) +
+    '"' +
+    toggle +
+    ">" +
+    '<span class="bal-pf">' +
+    esc(BAL_NAME[platform]) +
+    "</span>" +
+    '<span class="bal-nm" title="' +
+    esc(row.label) +
+    '">' +
+    esc(row.label) +
+    "</span>" +
+    '<span class="bal-rt">' +
+    amount +
+    "</span>" +
+    '<span class="bal-ex' +
+    tone +
+    '" title="' +
+    esc(tip) +
+    '">' +
+    status +
+    "</span>" +
+    "</div>" +
+    details +
+    "</div>"
+  );
+}
+
+function renderBal(snapshot) {
+  const top = $("#balTop");
+  const list = $("#balList");
+  if (!top || !list) return;
+  const chips = [];
+  const items = [];
+  state.balRows = {};
+  state.balTotal = {};
+  for (const platform of ["trae", "wb"]) {
+    const data = snapshot?.platforms?.[platform] || {};
+    const rows = currentBalanceRows(platform, data);
+    state.balRows[platform] = Object.fromEntries(rows.map((row) => [row.id, row]));
+    const known = rows.filter((row) => row.remain !== null);
+    const missing = rows.length - known.length;
+    const subtotal = known.length ? known.reduce((sum, row) => sum + row.remain, 0) : null;
+    // 只将覆盖全部账号的数值作为平台总额，部分数据在卡片上明确标注为小计。
+    state.balTotal[platform] = missing ? null : subtotal;
+    const coverage = missing
+      ? known.length + " 户小计 · 缺 " + missing + " 户"
+      : rows.length
+        ? rows.length + " 户合计"
+        : data.error
+          ? "查询失败"
+          : "暂无账号";
+    chips.push(
+      '<div class="bal-chip"><div class="bk">' +
+        esc(BAL_NAME[platform]) +
+        "</div>" +
+        '<div class="bv">' +
+        (subtotal === null ? "—" : esc(balNum(subtotal))) +
+        "</div>" +
+        '<div class="bs">' +
+        coverage +
+        "</div></div>"
+    );
+    for (const row of rows) items.push(balanceRowHtml(platform, row));
+  }
+  top.innerHTML = chips.join("");
+  const meta = $("#balMeta");
+  if (meta)
+    meta.textContent = snapshot?.failed
+      ? "刷新失败 · 重试"
+      : snapshot?.at
+        ? "更新 " + bjTime(snapshot.at)
+        : "—";
+  const markup = items.join("") || '<div class="tempty">没有账号</div>';
+  if (list._lastMarkup !== markup || !list.firstElementChild) {
+    const focused = list.contains(document.activeElement) && document.activeElement?.dataset?.wbReauth;
+    list.innerHTML = markup;
+    list._lastMarkup = markup;
+    if (focused) {
+      Array.from(list.querySelectorAll("[data-wb-reauth]"))
+        .find((button) => button.dataset.wbReauth === focused)
+        ?.focus({ preventScroll: true });
+    }
+  }
 }
 
 /* 剩余时间必须自己往下走：页面挂着不动时，「剩余 14 天 3 小时」不能停在打开那一刻。
@@ -180,24 +184,69 @@ document.addEventListener("visibilitychange", function () {
   if (document.visibilityState === "visible" && state.tok) loadBal();
 });
 
-function loadBal(force) {
-  if (!state.tok) return Promise.resolve();
-  const seq = state.balanceSeq = (state.balanceSeq || 0) + 1;
-  if (force) $("#balMeta").textContent = "更新中…";
-  return api("/api/balance" + (force ? "?force=1" : ""))
-    .then(function (d) {
-      if (seq !== state.balanceSeq) return;
-      state.balLast = d;
-      renderBal(d);
-      renderExpiry(d);
-      if (d.preferred && state.tools?.priority?.enabled)
-        applyTools(Object.assign({}, state.tools, { preferred: d.preferred }));
-      // 实时余额到手后用同一份趋势数据重画一次：曲线点不变，大数字跟上刚刷到的余额。
-      if (state.trendLast) renderTrend(state.trendLast);
-    })
-    .catch(function () {
-      if (state.tok && seq === state.balanceSeq) $("#balMeta").textContent = "刷新失败 · 重试";
+// 余额刷新可能在备注编辑中途返回，等输入框真正移除再更新表格。
+function refreshBalanceTable(platform) {
+  const table = $("#list-" + platform);
+  if (!table || !state.data?.[platform]) return;
+  if (table.querySelector(".lab-edit")) {
+    if (table._balanceObserver) return;
+    table._balanceObserver = new MutationObserver(() => {
+      if (table.querySelector(".lab-edit")) return;
+      table._balanceObserver.disconnect();
+      table._balanceObserver = null;
+      if (state.tok) refreshBalanceTable(platform);
     });
+    table._balanceObserver.observe(table, { childList: true, subtree: true });
+    return;
+  }
+  if (platform === "wb") renderWb(state.data.wb);
+  else renderTrae(state.data.trae);
+}
+
+function updateBalanceSnapshot(snapshot) {
+  const previous = state.balRows;
+  state.balLast = snapshot;
+  renderBal(snapshot);
+  renderExpiry(snapshot);
+  const prior = state.tools?.preferred || {};
+  const preferred = snapshot.preferred && state.tools?.priority?.enabled ? snapshot.preferred : prior;
+  if (preferred !== prior) state.tools = { ...state.tools, preferred };
+  for (const platform of ["trae", "wb"]) {
+    const before = previous?.[platform] || {};
+    const rows = state.balRows?.[platform] || {};
+    const changed =
+      Object.keys(rows).length !== Object.keys(before).length ||
+      Object.values(rows).some((row) => {
+        const old = before[row.id];
+        return (
+          !old ||
+          old.remain !== row.remain ||
+          !!old.err !== !!row.err ||
+          !!old.needsLogin !== !!row.needsLogin
+        );
+      });
+    if (changed || preferred[platform] !== prior[platform]) refreshBalanceTable(platform);
+  }
+  if (state.trendLast) renderTrend(state.trendLast);
+}
+
+async function loadBal(force) {
+  if (!state.tok) return;
+  const seq = (state.balanceSeq = (state.balanceSeq || 0) + 1);
+  if (force) $("#balMeta").textContent = "更新中…";
+  let snapshot;
+  try {
+    snapshot = await api("/api/balance" + (force ? "?force=1" : ""));
+  } catch {}
+  if (!state.tok || seq !== state.balanceSeq) return;
+  updateBalanceSnapshot(
+    snapshot?.platforms
+      ? snapshot
+      : {
+          failed: true,
+          platforms: { trae: { error: true }, wb: { error: true } },
+        }
+  );
 }
 
 function loadTrend() {

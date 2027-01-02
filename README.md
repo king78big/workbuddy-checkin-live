@@ -41,7 +41,7 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 > **🔎 在线演示：https://king78big.github.io/workbuddy-checkin-live/**
 > 点击「进入演示」即可试用签到、账号管理和通知设置。演示页和正式控制台共用同一套界面，所有操作只影响浏览器中的模拟数据，可随时重置。
 
-**一键部署（推荐使用 `main`，当前 v3.3.1）**
+**一键部署（推荐使用 `main`，当前 v3.3.2）**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/king78big/workbuddy-checkin-live)
 
@@ -148,15 +148,11 @@ WorkBuddy和trae限流和账号封禁部分代码来自
 ### 背后做了什么
 
 - 接口是 `POST /wb/api/login/token`，body 为 `{"text":"<你粘贴的内容>"}`，返回 `{ok, imported, total, results:[{uid,nickname,ok,msg,id,label,region,dup}]}`。
-- 解析出账号后，依次尝试**国内版（cn）/ 国际版（intl）**两个区域验证令牌。
-- 能换到 `refresh_token` 的记为 **refresh 模式**，之后可以自动续期；只有 `access_token` 且尚未过期的记为 **token 模式**，到期后需要重新粘贴。
-- 成功后用 `/v2/accounts` 补全 uid / uin / 昵称。
-- 按 uid 或令牌尾部查重：已经存在的账号**更新**而不是新增一条。
-- `access_token` 会缓存进加密存储，下次签到先用缓存（没过期就省一次刷新），过期后再用 `refresh_token` 续期。
+- 只向所属区域提交显式提供的续期凭据。未能确认身份的导入会提示重新登录。
+- 通过同一区域的官方账号 ID 识别原记录，保留自定义备注和签到历史。同名的不同账号分别保存。
+- 优先使用有效登录状态。接近到期或签到接口拒绝缓存时，使用已配置的刷新凭据尝试一次正常续期。
 
-> token 模式没有 `refresh_token`，只是「能用到现在这个 `access_token` 过期为止」；想要长期免维护，请优先用扫码登录，或粘贴里带上 `refresh_token`。
-
----
+> 平台可以随时撤销登录授权。建议优先采用官方扫码登录，避免在聊天或公开仓库中粘贴登录数据。
 
 ## 架构与数据存储
 
@@ -323,6 +319,12 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 
 ## 常见问题
 
+**账号需要重新登录时如何保留记录？**
+
+在余额卡或 WorkBuddy 账号行点「重新登录」，使用对应的原账号完成官方登录。同区且官方账号 ID 一致时，系统原地更新登录状态。扫错账号不会覆盖记录。完成后可点「全部签到」补签，已确认完成且积分已记录的账号会跳过。历史记录由控制台保留，平台实际连签天数以官方为准。
+
+单次 401、服务错误或聊天检测失败不足以判定令牌过期。只有登录已过期且无续期凭据，或平台明确拒绝续期，才会提示重新登录。
+
 **定时任务为什么不发通知？**
 先在「管理工具」核对定时设置和操作日志。当天已全部完成时会跳过重复签到和通知。若有失败记录，再检查通知配置、平台配额和渠道测试结果。
 
@@ -330,7 +332,7 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 面板余额缓存 5 分钟，点击余额更新时间可立即刷新。WorkBuddy 总余额来自 `get-user-resource-summary` 的 `TotalCredits`，面板分批明细优先取 `CycleCapacityRemainPrecise`，缺失时依次取 `CycleCapacityRemain` 和 `CapacityRemain`。点开账号行可查看分批明细。
 
 **令牌登录和扫码，我该用哪个？**
-长期托管优先扫码（有 `refresh_token`，Worker 自己续期，基本不用管）。扫码不方便、或要批量导入时用令牌登录；只粘了 `access_token` 的账号到期就得再粘一次。
+日常使用建议扫码。只导入访问令牌时，过期后需重新登录。
 
 **趋势图为什么只有一条线/一个点？**
 历史是每天签到后写进 `hist:log:{trae|wb}` 的，新加的账号第一天还没历史，先显示当前余额，并提示「从今天开始记录，每日签到后自动累积」。跑过几轮就有了。
@@ -361,6 +363,12 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 ---
 
 ## 变更日志
+
+### v3.3.2
+
+- WorkBuddy 可从余额或账号列表发起原账号重新登录，按区域和官方账号 ID 核对身份，保留备注与签到历史。
+- 签到优先使用仍有效的登录状态。明确需要重新授权的账号会暂停自动余额查询 30 分钟，定时签到不受这一暂停影响。
+- 查询不完整时仅显示已知余额的小计和缺失账号数。趋势图将未知值留空，账号表给旧余额标注「上次记录」。
 
 ### v3.3.1
 
@@ -419,6 +427,6 @@ btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
 
 - GitHub 仓库：https://github.com/king78big/workbuddy-checkin-live
 - **在线演示（GitHub Pages，纯前端模拟）：https://king78big.github.io/workbuddy-checkin-live/**
-- 当前版本：[v3.3.1（main）](https://github.com/king78big/workbuddy-checkin-live/tree/main)
+- 当前版本：[v3.3.2（main）](https://github.com/king78big/workbuddy-checkin-live/tree/main)
 - 历史版本：[v3.1.0](https://github.com/king78big/workbuddy-checkin-live/releases/tag/v3.1.0)
 - 历史版本：v2.0.0（https://github.com/king78big/workbuddy-checkin-live/releases/tag/v2.0.0）

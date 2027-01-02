@@ -86,9 +86,7 @@ async function setup(t, platform = "wb", override = {}, failWrite = false) {
   };
   const { bind, accounts, sign } = platforms[platform];
   const key = platform + ":acct:" + account.id;
-  const store = new Map([
-    [platform + ":index:accounts", JSON.stringify([{ id: account.id }])],
-  ]);
+  const store = new Map([[platform + ":index:accounts", JSON.stringify([{ id: account.id }])]]);
   const kv = {
     async get(k) {
       return store.get(k) ?? null;
@@ -147,7 +145,10 @@ test("WorkBuddy HTTP 500 with already-like JSON never succeeds", async (t) => {
 });
 
 test("WorkBuddy refuses to invent rewards or carry them over from yesterday", async (t) => {
-  for (const reply of [[200, { code: 0, data: {} }], [400, { code: 1001 }]]) {
+  for (const reply of [
+    [200, { code: 0, data: {} }],
+    [400, { code: 1001 }],
+  ]) {
     const f = await setup(t);
     f.endpoint[wbCheck] = reply;
     await f.sign();
@@ -249,7 +250,10 @@ test("Both platforms never claim success after failing to persist rotated auth o
 });
 
 test("TRAE distinguishes upstream failure and HTTP rate limiting", async (t) => {
-  for (const [status, state] of [[502, "error"], [429, "rate"]]) {
+  for (const [status, state] of [
+    [502, "error"],
+    [429, "rate"],
+  ]) {
     const f = await setup(t, "trae");
     f.endpoint.claim = [status, "<html>temporary failure</html>"];
     const result = await f.sign();
@@ -333,7 +337,11 @@ test("Trae and WorkBuddy can read and write legacy v1 account envelopes", async 
     const salt = randomBytes(16);
     const iv = randomBytes(12);
     const writer = createCipheriv("aes-256-gcm", keyFor(salt), iv);
-    const data = Buffer.concat([writer.update(JSON.stringify(sample)), writer.final(), writer.getAuthTag()]);
+    const data = Buffer.concat([
+      writer.update(JSON.stringify(sample)),
+      writer.final(),
+      writer.getAuthTag(),
+    ]);
     const legacy = JSON.stringify({
       v: 1,
       s: salt.toString("base64"),
@@ -353,5 +361,45 @@ test("Trae and WorkBuddy can read and write legacy v1 account envelopes", async 
     reader.setAuthTag(ciphertext.subarray(-16));
     const clear = Buffer.concat([reader.update(ciphertext.subarray(0, -16)), reader.final()]);
     assert.deepEqual(JSON.parse(clear.toString("utf8")), sample);
+  }
+});
+
+test("有效的国内版登录可直接签到，日常任务不主动轮换凭据", async (t) => {
+  const f = await setup(t, "wb", { authMode: "refresh" });
+  f.endpoint[wbCheck] = wbOK;
+  f.endpoint[wbStatus] = signed;
+  assert.equal((await f.sign()).state, "checked");
+  assert.equal(f.count("refresh"), 0);
+});
+
+test("明确拒绝续期时暂停重复余额查询，定时签到仍独立确认", async (t) => {
+  const f = await setup(t, "wb", { authMode: "refresh" });
+  f.endpoint[wbStatus] = denied;
+  f.endpoint.refresh = [401, { code: 12153, msg: "refresh token invalid" }];
+  for (let n = 0; n < 3; n++) {
+    const row = await f.probe();
+    assert.equal(row.needsLogin, true);
+    assert.match(row.error, /重新登录/);
+  }
+  assert.equal(f.count("refresh"), 1);
+  assert.equal(f.count(wbStatus), 1);
+  assert.equal((await f.last()).lastOkDate, yesterday);
+  f.endpoint[wbCheck] = wbOK;
+  f.endpoint[wbStatus] = signed;
+  assert.equal((await f.sign()).state, "checked");
+  assert.equal((await f.probe()).needsLogin, undefined);
+  assert.equal(f.count("refresh"), 1);
+});
+
+test("临时网关错误和单次 401 不触发重新登录提示", async (t) => {
+  for (const refreshToken of ["", "fixture"]) {
+    const f = await setup(t, "wb", { refreshToken });
+    f.endpoint[wbStatus] = denied;
+    f.endpoint.refresh = unavailable;
+    const row = await f.probe();
+    assert.ok(row.error);
+    assert.equal(row.needsLogin, undefined);
+    assert.equal(f.writes.length, 0);
+    assert.equal(f.count("refresh"), refreshToken ? 1 : 0);
   }
 });
